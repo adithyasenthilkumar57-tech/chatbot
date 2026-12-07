@@ -1,0 +1,61 @@
+{
+  "version": "1.0.0",
+  "stateMachineName": "EchoCompanionSM",
+  "states": [
+    "IDLE",
+    "LISTENING",
+    "THINKING",
+    "SPEAKING",
+    "HAPPY",
+    "CONFUSED",
+    "SURPRISED",
+    "WORKING",
+    "NOTIFICATION",
+    "SLEEPING",
+    "ERROR"
+  ],
+  "stateIndexMap": {
+    "IDLE": 0,
+    "LISTENING": 1,
+    "THINKING": 2,
+    "SPEAKING": 3,
+    "HAPPY": 4,
+    "CONFUSED": 5,
+    "SURPRISED": 6,
+    "WORKING": 7,
+    "NOTIFICATION": 8,
+    "SLEEPING": 9,
+    "ERROR": 10
+  },
+  "inputs": {
+    "stateIndex": {
+      "type": "number",
+      "range": [0, 10],
+      "description": "Maps directly to the 11 companion animation states."
+    },
+    "speakingAmplitude": {
+      "type": "number",
+      "range": [0.0, 1.0],
+      "description": "Real-time audio envelope driving jaw/mouth viseme aperture."
+    },
+    "intensity": {
+      "type": "number",
+      "range": [0.2, 1.5],
+      "description": "User-configured motion scale (calm=0.45, balanced=1.0, expressive=1.35)."
+    },
+    "pointerX": {
+      "type": "number",
+      "range": [-1.0, 1.0],
+      "description": "Normalized subtle gaze X offset."
+    },
+    "pointerY": {
+      "type": "number",
+      "range": [-1.0, 1.0],
+      "description": "Normalized subtle gaze Y offset."
+    },
+    "blinkTrigger": {
+      "type": "trigger",
+      "description": "Natural involuntary blink pulse."
+    }
+  }
+}

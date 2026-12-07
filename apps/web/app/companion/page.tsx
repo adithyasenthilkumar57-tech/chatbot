@@ -1,0 +1,206 @@
+"use client";
+
+import React, { useState } from "react";
+import { Layers, Maximize2, Pause, Play, ShieldCheck, Terminal } from "lucide-react";
+import { useEcho } from "@/hooks/EchoProvider";
+import { useDesktopBridge } from "@/hooks/useDesktopBridge";
+import { echoApi } from "@/services/api";
+import { CharacterRenderer } from "@/components/character/CharacterRenderer";
+import { Badge, Button, Card, Input } from "@/components/ui/primitives";
+
+export default function CompanionPage() {
+  const {
+    settings,
+    activeCharacter,
+    activePreference,
+    animationState,
+    speakingAmplitude,
+    setMiniOpen,
+    setAnimationState,
+    refreshAll,
+  } = useEcho();
+  const { isDesktop, toggleMiniWindow, setAlwaysOnTop } = useDesktopBridge();
+  const [saving, setSaving] = useState(false);
+
+  const patchSetting = async (patch: Record<string, unknown>) => {
+    setSaving(true);
+    try {
+      await echoApi.updateSettings(patch);
+      if ("pause_companion" in patch) {
+        setAnimationState(patch.pause_companion ? "SLEEPING" : "IDLE");
+      }
+      if ("companion_always_on_top" in patch && isDesktop) {
+        await setAlwaysOnTop(Boolean(patch.companion_always_on_top));
+      }
+      await refreshAll();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Floating Desktop Companion</h1>
+          <p className="text-sm text-[var(--echo-fg-muted)]">
+            Keep your AI companion floating effortlessly above desktop windows and apps.
+          </p>
+        </div>
+        <Badge tone={isDesktop ? "success" : "blue"}>
+          {isDesktop ? "Tauri Desktop Runtime Active" : "Web Preview Mode"}
+        </Badge>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[340px_1fr]">
+        <Card className="flex flex-col items-center justify-center p-6 text-center space-y-4">
+          <CharacterRenderer
+            character={activeCharacter}
+            preference={activePreference}
+            state={settings?.pause_companion ? "SLEEPING" : animationState}
+            speakingAmplitude={speakingAmplitude}
+            size={Math.round(180 * (settings?.companion_size ?? 1.0))}
+          />
+          <p className="text-xs text-[var(--echo-fg-muted)]">
+            Drag the floating character widget in the bottom-right corner anywhere on screen, or click it to open the Mini Assistant.
+          </p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button
+              size="sm"
+              onClick={() => (isDesktop ? toggleMiniWindow() : setMiniOpen(true))}
+            >
+              <Maximize2 className="h-3.5 w-3.5" /> Open Mini Assistant
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => patchSetting({ pause_companion: !settings?.pause_companion })}
+            >
+              {settings?.pause_companion ? (
+                <>
+                  <Play className="h-3.5 w-3.5" /> Resume
+                </>
+              ) : (
+                <>
+                  <Pause className="h-3.5 w-3.5" /> Pause
+                </>
+              )}
+            </Button>
+          </div>
+        </Card>
+
+        <Card className="p-6 space-y-5">
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <Layers className="h-4 w-4 text-violet-400" />
+            <span>Companion Behavior & Window Controls</span>
+          </div>
+
+          <div className="space-y-4">
+            <ToggleRow
+              title="Enable Floating Companion"
+              desc="Show the draggable character overlay across your workspace and desktop."
+              checked={Boolean(settings?.companion_enabled)}
+              disabled={saving}
+              onChange={(val) => patchSetting({ companion_enabled: val })}
+            />
+            <ToggleRow
+              title="Always on Top"
+              desc="Keep the floating character above other open desktop applications."
+              checked={Boolean(settings?.companion_always_on_top)}
+              disabled={saving}
+              onChange={(val) => patchSetting({ companion_always_on_top: val })}
+            />
+            <ToggleRow
+              title="Launch on Startup"
+              desc="Automatically start ECHO Desktop Companion in the system tray at sign-in."
+              checked={Boolean(settings?.startup_launch)}
+              disabled={saving}
+              onChange={(val) => patchSetting({ startup_launch: val })}
+            />
+
+            <div className="space-y-2 border-t border-[var(--echo-border)] pt-4">
+              <div className="flex items-center justify-between text-sm">
+                <span className="font-medium">Companion Size</span>
+                <span className="font-mono text-xs text-violet-400">
+                  {Math.round((settings?.companion_size ?? 1.0) * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.6}
+                max={1.6}
+                step={0.05}
+                value={settings?.companion_size ?? 1.0}
+                onChange={(e) => patchSetting({ companion_size: parseFloat(e.target.value) })}
+                className="w-full accent-violet-500 cursor-pointer"
+              />
+            </div>
+
+            <div className="space-y-2 border-t border-[var(--echo-border)] pt-4">
+              <label className="text-sm font-medium">Global Keyboard Shortcut</label>
+              <div className="flex items-center gap-2">
+                <Input
+                  value={settings?.global_shortcut || "Ctrl+Shift+E"}
+                  onChange={(e) => patchSetting({ global_shortcut: e.target.value })}
+                  className="max-w-xs font-mono text-xs"
+                />
+                <Badge tone="violet">Toggle Companion / Mini</Badge>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-subtle)]/50 p-4 space-y-2 text-xs">
+            <div className="flex items-center gap-2 font-semibold text-[var(--echo-fg)]">
+              <Terminal className="h-4 w-4 text-sky-400" />
+              <span>Run Native Windows Desktop Companion (Tauri 2)</span>
+            </div>
+            <p className="text-[var(--echo-fg-muted)]">
+              Native floating transparency, system tray icon, and global shortcut <code>Ctrl+Shift+E</code> run inside <code>apps/desktop</code> sharing this exact account and backend database.
+            </p>
+            <div className="flex items-center gap-2 pt-1 text-[11px] text-emerald-400">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>Tray minimize, show/hide, and permission checks active</span>
+            </div>
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function ToggleRow({
+  title,
+  desc,
+  checked,
+  disabled,
+  onChange,
+}: {
+  title: string;
+  desc: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (val: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div>
+        <div className="text-sm font-medium">{title}</div>
+        <div className="text-xs text-[var(--echo-fg-muted)]">{desc}</div>
+      </div>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className={`relative h-6 w-11 shrink-0 rounded-full transition-colors cursor-pointer ${
+          checked ? "bg-violet-600" : "bg-slate-600/50"
+        }`}
+      >
+        <span
+          className={`block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+            checked ? "translate-x-5" : "translate-x-0.5"
+          }`}
+        />
+      </button>
+    </div>
+  );
+}

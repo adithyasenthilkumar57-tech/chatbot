@@ -1,0 +1,701 @@
+/**
+ * ECHO Typed Backend API Client
+ * NOTE: Never stores or calls GEMINI_API_KEY directly from the browser.
+ * All AI requests flow exclusively through the authenticated FastAPI backend.
+ */
+
+export const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+
+export const WS_BASE_URL =
+  process.env.NEXT_PUBLIC_WS_URL || "ws://127.0.0.1:8000";
+
+const TOKEN_STORAGE_KEY = "echo_session_token";
+
+export function getSessionToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
+export function setSessionToken(token: string | null): void {
+  if (typeof window === "undefined") return;
+  if (token) {
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  } else {
+    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+  }
+}
+
+export interface ApiError extends Error {
+  status?: number;
+}
+
+async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getSessionToken();
+  const headers = new Headers(init.headers || {});
+  if (!(init.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  const res = await fetch(`${API_BASE_URL}/api/v1${path}`, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
+
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const data = await res.json();
+      detail = data.detail || detail;
+    } catch {
+      // ignore non-json
+    }
+    const err: ApiError = new Error(detail);
+    err.status = res.status;
+    throw err;
+  }
+
+  if (res.status === 204) {
+    return {} as T;
+  }
+  return res.json() as Promise<T>;
+}
+
+export type AnimationState =
+  | "IDLE"
+  | "LISTENING"
+  | "THINKING"
+  | "SPEAKING"
+  | "HAPPY"
+  | "CONFUSED"
+  | "SURPRISED"
+  | "WORKING"
+  | "NOTIFICATION"
+  | "SLEEPING"
+  | "ERROR";
+
+export interface UserProfile {
+  display_name: string;
+  avatar_url?: string | null;
+  timezone: string;
+  locale: string;
+  bio?: string | null;
+  occupation?: string | null;
+}
+
+export interface UserSettings {
+  theme: "dark" | "light" | "system";
+  companion_enabled: boolean;
+  companion_always_on_top: boolean;
+  companion_size: number;
+  companion_position_json: { x: number; y: number };
+  global_shortcut: string;
+  startup_launch: boolean;
+  pause_companion: boolean;
+  voice_wake_word_enabled: boolean;
+  voice_language: string;
+  voice_speed: number;
+  mic_permission_granted: boolean;
+  screen_permission_granted: boolean;
+  operation_mode: "observe" | "assist" | "execute";
+  memory_paused: boolean;
+  gemini_key_configured: boolean;
+  gemini_key_hint?: string | null;
+  gemini_key_source: string;
+  preferred_model?: string | null;
+}
+
+export interface EchoUser {
+  id: string;
+  email: string;
+  username: string;
+  is_active: boolean;
+  created_at: string;
+  profile?: UserProfile | null;
+  settings?: UserSettings | null;
+}
+
+export interface CharacterModel {
+  id: string;
+  slug: string;
+  name: string;
+  tagline: string;
+  description: string;
+  renderer_type: string;
+  asset_manifest_path: string;
+  rive_asset_url?: string | null;
+  default_voice: string;
+  default_personality: string;
+  is_builtin: boolean;
+  is_prototype_ip: boolean;
+  licensing_notice?: string | null;
+  appearance_schema_json: {
+    palette?: Record<string, string>;
+    fields?: Record<
+      string,
+      { type: string; label: string; options?: string[]; default: unknown }
+    >;
+  };
+  animation_states_json: AnimationState[];
+}
+
+export interface CharacterPreference {
+  id: string;
+  character_id: string;
+  is_active: boolean;
+  custom_name?: string | null;
+  voice_name: string;
+  speaking_speed: number;
+  language: string;
+  personality_preset:
+    | "friendly"
+    | "professional"
+    | "playful"
+    | "calm"
+    | "creative"
+    | "technical";
+  custom_personality_prompt?: string | null;
+  animation_intensity: "calm" | "balanced" | "expressive";
+  interaction_style: "conversational" | "concise" | "proactive";
+  notification_behavior: "gentle" | "standard" | "quiet";
+  appearance_config_json: Record<string, unknown>;
+}
+
+export interface Conversation {
+  id: string;
+  title: string;
+  project_id?: string | null;
+  character_id?: string | null;
+  surface: string;
+  is_archived: boolean;
+  last_message_at: string;
+  created_at: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversation_id: string;
+  role: "user" | "assistant" | "system" | "tool";
+  content: string;
+  model_used?: string | null;
+  animation_state?: AnimationState | null;
+  metadata_json: Record<string, unknown>;
+  token_count: number;
+  created_at: string;
+}
+
+export interface MemoryItem {
+  id: string;
+  category:
+    | "conversation"
+    | "preference"
+    | "profile"
+    | "project"
+    | "task"
+    | "custom_instruction";
+  title: string;
+  content: string;
+  project_id?: string | null;
+  importance: number;
+  consent_granted: boolean;
+  is_paused: boolean;
+  source: string;
+  last_accessed_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskItem {
+  id: string;
+  project_id?: string | null;
+  title: string;
+  description?: string | null;
+  status: "todo" | "in_progress" | "completed" | "cancelled";
+  priority: "low" | "medium" | "high" | "urgent";
+  category: string;
+  due_at?: string | null;
+  completed_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReminderItem {
+  id: string;
+  task_id?: string | null;
+  title: string;
+  message?: string | null;
+  remind_at: string;
+  status:
+    | "pending_confirmation"
+    | "scheduled"
+    | "triggered"
+    | "dismissed"
+    | "cancelled";
+  confirmed_by_user: boolean;
+  channel: string;
+  created_at: string;
+}
+
+export interface ProjectItem {
+  id: string;
+  name: string;
+  description?: string | null;
+  status: "active" | "paused" | "completed" | "archived";
+  color: string;
+  context_summary?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PermissionItem {
+  id: string;
+  scope: string;
+  granted: boolean;
+  mode_required: string;
+  updated_at: string;
+}
+
+export interface ActionApprovalItem {
+  id: string;
+  tool_execution_id: string;
+  action_type: string;
+  risk_level: string;
+  summary: string;
+  details_json: Record<string, unknown>;
+  decision: "pending" | "approved" | "rejected" | "expired";
+  decided_at?: string | null;
+  created_at: string;
+}
+
+export interface StreamEventHandlers {
+  onMeta?: (data: { conversation_id: string; user_message_id: string }) => void;
+  onState?: (state: AnimationState) => void;
+  onToken?: (text: string) => void;
+  onToolEvent?: (payload: {
+    tool: string;
+    arguments: Record<string, unknown>;
+    outcome: Record<string, unknown>;
+  }) => void;
+  onDone?: (payload: Record<string, unknown>) => void;
+  onError?: (err: { message: string; detail?: string }) => void;
+}
+
+export const echoApi = {
+  health: async () => {
+    const res = await fetch(`${API_BASE_URL}/health`);
+    return res.json();
+  },
+
+  // Auth
+  register: (payload: {
+    email: string;
+    username: string;
+    password: string;
+    display_name?: string;
+  }) =>
+    apiFetch<{ access_token: string; user: EchoUser }>("/auth/register", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  login: (payload: { email_or_username: string; password: string }) =>
+    apiFetch<{ access_token: string; user: EchoUser }>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  logout: () => apiFetch("/auth/logout", { method: "POST" }),
+  me: () => apiFetch<EchoUser>("/auth/me"),
+  exportData: () => apiFetch<Record<string, unknown>>("/auth/export"),
+  deleteAccount: () => apiFetch("/auth/account", { method: "DELETE" }),
+
+  // Settings & Gemini Key Vault
+  getSettings: () => apiFetch<UserSettings>("/settings"),
+  updateSettings: (payload: Partial<UserSettings>) =>
+    apiFetch<UserSettings>("/settings", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  updateProfile: (payload: Partial<UserProfile>) =>
+    apiFetch<UserProfile>("/profile", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  saveGeminiKey: (api_key: string, validate_live = true) =>
+    apiFetch<{
+      configured: boolean;
+      hint: string;
+      validation: { connected: boolean; available_models_sample: string[] };
+    }>("/settings/gemini-key", {
+      method: "PUT",
+      body: JSON.stringify({ api_key, validate_live }),
+    }),
+  clearGeminiKey: () =>
+    apiFetch<{ configured: boolean }>("/settings/gemini-key", {
+      method: "DELETE",
+    }),
+  listModels: () =>
+    apiFetch<{
+      gemini_key_configured: boolean;
+      key_source: string;
+      key_hint?: string | null;
+      configured_models: Array<{
+        id: string;
+        label: string;
+        tier: string;
+        capabilities: string[];
+        recommended_for: string;
+      }>;
+      live_api_models_sample: string[];
+      live_validation_error?: string | null;
+    }>("/models"),
+
+  // Characters & Studio
+  listCharacters: () => apiFetch<CharacterModel[]>("/characters"),
+  listPersonalities: () =>
+    apiFetch<{ presets: Array<{ id: string; label: string; description: string }> }>(
+      "/characters/personalities"
+    ),
+  listCharacterPrefs: () =>
+    apiFetch<CharacterPreference[]>("/characters/preferences"),
+  updateCharacterPref: (
+    payload: Partial<CharacterPreference> & { character_id?: string }
+  ) =>
+    apiFetch<CharacterPreference>("/characters/preferences", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  activateCharacter: (characterId: string) =>
+    apiFetch<CharacterPreference>(`/characters/${characterId}/activate`, {
+      method: "POST",
+    }),
+
+  // Conversations & SSE Streaming
+  listConversations: () => apiFetch<Conversation[]>("/conversations"),
+  createConversation: (payload: {
+    title?: string;
+    project_id?: string | null;
+    surface?: string;
+  }) =>
+    apiFetch<Conversation>("/conversations", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  listMessages: (conversationId: string) =>
+    apiFetch<ChatMessage[]>(`/conversations/${conversationId}/messages`),
+  deleteConversation: (conversationId: string) =>
+    apiFetch(`/conversations/${conversationId}`, { method: "DELETE" }),
+
+  streamMessage: async (
+    conversationId: string,
+    payload: {
+      content: string;
+      surface?: string;
+      model?: string | null;
+      attachment_ids?: string[];
+      project_id?: string | null;
+      include_memory?: boolean;
+    },
+    handlers: StreamEventHandlers,
+    signal?: AbortSignal
+  ) => {
+    const token = getSessionToken();
+    const res = await fetch(
+      `${API_BASE_URL}/api/v1/conversations/${conversationId}/stream`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        credentials: "include",
+        body: JSON.stringify(payload),
+        signal,
+      }
+    );
+
+    if (!res.ok || !res.body) {
+      throw new Error(`Streaming request failed (${res.status})`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split("\n\n");
+      buffer = blocks.pop() || "";
+
+      for (const block of blocks) {
+        let eventName = "message";
+        let dataLine = "";
+        for (const line of block.split("\n")) {
+          if (line.startsWith("event:")) {
+            eventName = line.slice(6).trim();
+          } else if (line.startsWith("data:")) {
+            dataLine += line.slice(5).trim();
+          }
+        }
+        if (!dataLine) continue;
+        try {
+          const parsed = JSON.parse(dataLine);
+          if (eventName === "meta") handlers.onMeta?.(parsed);
+          else if (eventName === "state") handlers.onState?.(parsed.animation_state);
+          else if (eventName === "token") handlers.onToken?.(parsed.text || "");
+          else if (eventName === "tool_event") handlers.onToolEvent?.(parsed);
+          else if (eventName === "done") handlers.onDone?.(parsed);
+          else if (eventName === "error") handlers.onError?.(parsed);
+        } catch {
+          // ignore partial parse
+        }
+      }
+    }
+  },
+
+  submitFeedback: (payload: {
+    message_id?: string;
+    rating: number;
+    category?: string;
+    comment?: string;
+  }) =>
+    apiFetch("/feedback", { method: "POST", body: JSON.stringify(payload) }),
+
+  // Voice
+  listVoices: () =>
+    apiFetch<{
+      voices: Array<{ id: string; label: string; recommended_for: string }>;
+    }>("/voice/voices"),
+  synthesizeSpeech: (payload: {
+    text: string;
+    voice_name?: string;
+    speed?: number;
+    language?: string;
+  }) =>
+    apiFetch<{
+      mode: "gemini_tts" | "browser_fallback";
+      mime_type?: string;
+      audio_base64?: string;
+      reason?: string;
+      voice_name: string;
+      speed: number;
+      text?: string;
+    }>("/voice/tts", { method: "POST", body: JSON.stringify(payload) }),
+  transcribeAudio: async (blob: Blob, language = "en-US") => {
+    const fd = new FormData();
+    fd.append("audio", blob, "speech.webm");
+    fd.append("language", language);
+    return apiFetch<{ mode: string; text: string; error?: string }>("/voice/stt", {
+      method: "POST",
+      body: fd,
+    });
+  },
+
+  // Screen Understanding
+  captureLocalScreen: () =>
+    apiFetch<{
+      mime_type: "image/png";
+      image_base64: string;
+      width: number;
+      height: number;
+    }>("/screen/capture-local", { method: "POST" }),
+  analyzeScreen: (payload: {
+    image_base64: string;
+    mime_type?: "image/png" | "image/jpeg" | "image/webp";
+    prompt: string;
+    conversation_id?: string | null;
+    capture_source?: string;
+  }) =>
+    apiFetch<{
+      explanation: string;
+      model: string;
+      latency_ms: number;
+      animation_state: AnimationState;
+    }>("/screen/analyze", { method: "POST", body: JSON.stringify(payload) }),
+
+  // Memory
+  listMemories: (category?: string, q?: string) => {
+    const qs = new URLSearchParams();
+    if (category) qs.set("category", category);
+    if (q) qs.set("q", q);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<MemoryItem[]>(`/memories${suffix}`);
+  },
+  createMemory: (payload: {
+    category: MemoryItem["category"];
+    title: string;
+    content: string;
+    project_id?: string | null;
+    importance?: number;
+  }) =>
+    apiFetch<MemoryItem>("/memories", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateMemory: (id: string, payload: Partial<MemoryItem>) =>
+    apiFetch<MemoryItem>(`/memories/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteMemory: (id: string) =>
+    apiFetch(`/memories/${id}`, { method: "DELETE" }),
+  toggleMemoryPause: (paused: boolean) =>
+    apiFetch<{ memory_paused: boolean }>(`/memories/pause?paused=${paused}`, {
+      method: "POST",
+    }),
+  clearMemories: () => apiFetch("/memories", { method: "DELETE" }),
+
+  // Tasks & Reminders
+  listTasks: () => apiFetch<TaskItem[]>("/tasks"),
+  createTask: (payload: {
+    title: string;
+    description?: string;
+    priority?: TaskItem["priority"];
+    category?: string;
+    project_id?: string | null;
+    due_at?: string | null;
+  }) => apiFetch<TaskItem>("/tasks", { method: "POST", body: JSON.stringify(payload) }),
+  updateTask: (id: string, payload: Partial<TaskItem>) =>
+    apiFetch<TaskItem>(`/tasks/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteTask: (id: string) => apiFetch(`/tasks/${id}`, { method: "DELETE" }),
+  dailySummary: () =>
+    apiFetch<{
+      open_count: number;
+      completed_count: number;
+      urgent_count: number;
+      upcoming_reminders: number;
+      top_priorities: TaskItem[];
+    }>("/tasks/daily-summary"),
+
+  listReminders: () => apiFetch<ReminderItem[]>("/reminders"),
+  createReminder: (payload: {
+    title: string;
+    message?: string;
+    remind_at: string;
+    confirmed_by_user?: boolean;
+  }) =>
+    apiFetch<ReminderItem>("/reminders", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  confirmReminder: (id: string) =>
+    apiFetch<ReminderItem>(`/reminders/${id}/confirm`, { method: "POST" }),
+  updateReminder: (id: string, payload: Partial<ReminderItem>) =>
+    apiFetch<ReminderItem>(`/reminders/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  // Projects & Files
+  listProjects: () => apiFetch<ProjectItem[]>("/projects"),
+  createProject: (payload: {
+    name: string;
+    description?: string;
+    color?: string;
+    context_summary?: string;
+  }) =>
+    apiFetch<ProjectItem>("/projects", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateProject: (id: string, payload: Partial<ProjectItem>) =>
+    apiFetch<ProjectItem>(`/projects/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteProject: (id: string) =>
+    apiFetch(`/projects/${id}`, { method: "DELETE" }),
+
+  listFiles: () =>
+    apiFetch<{
+      attachments: Array<{
+        id: string;
+        filename: string;
+        content_type: string;
+        size_bytes: number;
+        sha256: string;
+        is_untrusted_source: boolean;
+        created_at: string;
+      }>;
+      workspace_files: Array<{ filename: string; size_bytes: number }>;
+    }>("/files"),
+  uploadFile: async (file: File, projectId?: string | null) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    if (projectId) fd.append("project_id", projectId);
+    return apiFetch<{
+      id: string;
+      filename: string;
+      content_type: string;
+      size_bytes: number;
+      sha256: string;
+      has_text_preview: boolean;
+    }>("/files/upload", { method: "POST", body: fd });
+  },
+  deleteFile: (id: string) => apiFetch(`/files/${id}`, { method: "DELETE" }),
+
+  // Governance: Permissions, Tools, Approvals, Audit, Integrations, Usage
+  listPermissions: () => apiFetch<PermissionItem[]>("/permissions"),
+  updatePermission: (scope: string, granted: boolean) =>
+    apiFetch<PermissionItem>("/permissions", {
+      method: "PATCH",
+      body: JSON.stringify({ scope, granted }),
+    }),
+  listTools: () =>
+    apiFetch<{
+      tools: Array<{
+        name: string;
+        description: string;
+        required_mode: string;
+        required_scope?: string | null;
+        risk_level: string;
+        always_requires_confirmation: boolean;
+      }>;
+    }>("/tools"),
+  proposeTool: (tool_name: string, argumentsObj: Record<string, unknown> = {}) =>
+    apiFetch<Record<string, unknown>>("/tools/propose", {
+      method: "POST",
+      body: JSON.stringify({ tool_name, arguments: argumentsObj }),
+    }),
+  listApprovals: () => apiFetch<ActionApprovalItem[]>("/approvals"),
+  decideApproval: (id: string, decision: "approved" | "rejected") =>
+    apiFetch<Record<string, unknown>>(`/approvals/${id}/decision`, {
+      method: "POST",
+      body: JSON.stringify({ decision }),
+    }),
+  listExecutions: () => apiFetch<Array<Record<string, unknown>>>("/executions"),
+  listAuditLogs: () => apiFetch<Array<Record<string, unknown>>>("/audit-logs"),
+  listIntegrations: () =>
+    apiFetch<{
+      integrations: Array<{
+        id: string;
+        provider: string;
+        display_name: string;
+        status: string;
+        capabilities: string[];
+        last_checked_at?: string | null;
+      }>;
+    }>("/integrations"),
+  checkIntegration: (provider: string) =>
+    apiFetch<Record<string, unknown>>(`/integrations/${provider}/check`, {
+      method: "POST",
+    }),
+  usageSummary: () =>
+    apiFetch<{
+      total_requests: number;
+      total_tokens: number;
+      error_count: number;
+      avg_latency_ms: number;
+      by_model: Record<string, { requests: number; tokens: number }>;
+      recent: Array<Record<string, unknown>>;
+    }>("/usage/summary"),
+};

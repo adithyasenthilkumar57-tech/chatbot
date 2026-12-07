@@ -1,0 +1,38 @@
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+backend/.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+backend/.venv/
+.pytest_cache/
+
+# Database & Local User Storage
+*.db
+*.sqlite
+*.sqlite3
+data/
+backend/data/
+
+# Node / Next.js
+node_modules/
+apps/web/node_modules/
+apps/web/.next/
+apps/web/out/
+apps/web/build/
+.pnpm-store/
+
+# Rust / Tauri Desktop
+apps/desktop/src-tauri/target/
+apps/desktop/dist/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

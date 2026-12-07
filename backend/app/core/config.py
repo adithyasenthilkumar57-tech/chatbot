@@ -1,0 +1,98 @@
+"""ECHO Backend Configuration & Environment Validation."""
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+ROOT_DIR = Path(__file__).resolve().parents[3]
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables and .env files."""
+
+    model_config = SettingsConfigDict(
+        env_file=(str(ROOT_DIR / ".env"), str(BACKEND_DIR / ".env")),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # Environment
+    echo_env: Literal["development", "staging", "production", "test"] = "development"
+    echo_api_host: str = "127.0.0.1"
+    echo_api_port: int = 8000
+    echo_cors_origins: str = (
+        "http://localhost:3000,http://127.0.0.1:3000,tauri://localhost,http://tauri.localhost"
+    )
+
+    # Google Gemini API (never expose to frontend)
+    gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY")
+    google_api_key: str | None = Field(default=None, alias="GOOGLE_API_KEY")
+    gemini_model: str = "gemini-4-hydrogen"
+    gemini_fast_model: str = "gemini-3.8-flash"
+    gemini_reasoning_model: str = "gemini-4-carbon"
+    gemini_live_model: str = "gemini-4-live"
+    gemini_tts_model: str = "gemini-3.8-flash-tts"
+    gemini_stt_model: str = "gemini-3.5-transcribe"
+    gemini_embedding_model: str = "text-embedding-004"
+    gemini_timeout_seconds: int = 45
+
+    # Security & Auth
+    echo_jwt_secret: str = "echo-dev-insecure-jwt-secret-replace-before-prod-32bytes"
+    echo_encryption_key: str = "echo-dev-insecure-enc-secret-replace-before-prod-32bytes"
+    echo_access_token_expire_minutes: int = 1440
+
+    # Database (defaults to async SQLite locally; PostgreSQL+asyncpg in production)
+    database_url: str = f"sqlite+aiosqlite:///{(BACKEND_DIR / 'data' / 'echo.db').as_posix()}"
+
+    # Optional Redis
+    redis_url: str | None = None
+
+    # Storage & Rate limiting
+    echo_storage_dir: str = str(BACKEND_DIR / "data" / "storage")
+    echo_max_upload_mb: int = 25
+    echo_rate_limit_per_minute: int = 90
+
+    @field_validator("gemini_api_key", "google_api_key", mode="before")
+    @classmethod
+    def _clean_placeholder_key(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned or cleaned in {"your_key_here", "REPLACE_ME", "none", "null"}:
+            return None
+        return cleaned
+
+    @property
+    def active_gemini_api_key(self) -> str | None:
+        """Return the configured server-level Gemini API key if valid."""
+        return self.gemini_api_key or self.google_api_key
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [o.strip() for o in self.echo_cors_origins.split(",") if o.strip()]
+
+    @property
+    def storage_path(self) -> Path:
+        path = Path(self.echo_storage_dir)
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    @property
+    def is_postgres(self) -> bool:
+        return self.database_url.startswith("postgresql")
+
+    def ensure_runtime_dirs(self) -> None:
+        (BACKEND_DIR / "data").mkdir(parents=True, exist_ok=True)
+        self.storage_path.mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    settings = Settings()
+    settings.ensure_runtime_dirs()
+    return settings
