@@ -1,4 +1,4 @@
-"""Configurable Gemini model catalog & validation against official Gemini API families."""
+"""Configurable Gemini model catalog & resilient fallback helpers."""
 
 from dataclasses import dataclass
 from app.core.config import get_settings
@@ -18,17 +18,45 @@ def get_supported_models() -> list[ModelSpec]:
     candidates = [
         ModelSpec(
             id=s.gemini_model,
-            label="Gemini 4 Hydrogen (Default)",
+            label=f"{s.gemini_model} (Configured Default)",
             tier="balanced",
             capabilities=("text", "multimodal", "streaming", "tools", "structured"),
-            recommended_for="Everyday companion intelligence, multimodal vision, and tool calling",
+            recommended_for="Default ECHO companion intelligence, multimodal vision, and tools",
         ),
         ModelSpec(
-            id=s.gemini_fast_model,
+            id="gemini-3.6-flash",
+            label="Gemini 3.6 Flash",
+            tier="balanced",
+            capabilities=("text", "multimodal", "streaming", "tools", "structured"),
+            recommended_for="Reliable fast streaming, vision, and tool calling",
+        ),
+        ModelSpec(
+            id="gemini-3.5-flash",
+            label="Gemini 3.5 Flash",
+            tier="fast",
+            capabilities=("text", "multimodal", "streaming", "tools", "structured"),
+            recommended_for="Fast responses and multimodal audio/image understanding",
+        ),
+        ModelSpec(
+            id="gemini-3.5-flash-lite",
+            label="Gemini 3.5 Flash-Lite",
+            tier="lite",
+            capabilities=("text", "streaming", "structured"),
+            recommended_for="Ultra-low-latency replies and high-throughput checks",
+        ),
+        ModelSpec(
+            id="gemini-4-hydrogen",
+            label="Gemini 4 Hydrogen",
+            tier="flagship",
+            capabilities=("text", "multimodal", "streaming", "tools", "structured"),
+            recommended_for="Balanced Gemini 4 agentic workflows",
+        ),
+        ModelSpec(
+            id="gemini-3.8-flash",
             label="Gemini 3.8 Flash",
             tier="fast",
             capabilities=("text", "multimodal", "streaming", "tools", "structured"),
-            recommended_for="Low-latency mini assistant, quick commands, and rapid replies",
+            recommended_for="Low-latency mini assistant and agentic tasks",
         ),
         ModelSpec(
             id=s.gemini_reasoning_model,
@@ -43,13 +71,6 @@ def get_supported_models() -> list[ModelSpec]:
             tier="frontier-fast",
             capabilities=("text", "multimodal", "streaming", "tools", "structured"),
             recommended_for="High-velocity autonomous execution and research",
-        ),
-        ModelSpec(
-            id="gemini-3.5-flash-lite",
-            label="Gemini 3.5 Flash-Lite",
-            tier="lite",
-            capabilities=("text", "streaming", "structured"),
-            recommended_for="Ultra-lightweight classification and high-throughput checks",
         ),
         ModelSpec(
             id=s.gemini_live_model,
@@ -67,7 +88,7 @@ def get_supported_models() -> list[ModelSpec]:
         ),
         ModelSpec(
             id=s.gemini_stt_model,
-            label="Gemini 3.5 Transcribe",
+            label="Gemini Speech-to-Text",
             tier="stt",
             capabilities=("audio_input",),
             recommended_for="Fallback speech-to-text transcription",
@@ -90,3 +111,22 @@ def resolve_chat_model(requested: str | None, user_preferred: str | None = None)
     if user_preferred and user_preferred in allowed:
         return user_preferred
     return settings.gemini_model
+
+
+def get_fallback_models(primary_model: str) -> list[str]:
+    """Return ordered fallback models when primary hits transient 503/429 limits."""
+    settings = get_settings()
+    chain = [
+        primary_model,
+        settings.gemini_model,
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        settings.gemini_fast_model,
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+    ]
+    ordered: list[str] = []
+    for m in chain:
+        if m and m not in ordered:
+            ordered.append(m)
+    return ordered

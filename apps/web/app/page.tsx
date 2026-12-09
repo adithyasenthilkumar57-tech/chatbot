@@ -45,6 +45,17 @@ export default function HomePage() {
   const [prompt, setPrompt] = useState("");
   const [liveReply, setLiveReply] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [greetingPart, setGreetingPart] = useState("Welcome back");
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const hour = new Date().getHours();
+      setGreetingPart(
+        hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
+      );
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
 
   const sendDirectMessage = async (text: string) => {
     const trimmed = text.trim();
@@ -98,9 +109,8 @@ export default function HomePage() {
   const openTasks = tasks.filter((t) => t.status === "todo" || t.status === "in_progress");
 
   const getGreeting = () => {
-    const hour = new Date().getHours();
-    const part = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-    return `${part}, ${user?.profile?.display_name || user?.username}.`;
+    const name = user?.profile?.display_name || user?.username || "there";
+    return `${greetingPart}, ${name}.`;
   };
 
   return (

@@ -138,7 +138,7 @@ function SettingsInner({
               type="password"
               value={apiKeyInput}
               onChange={(e) => setApiKeyInput(e.target.value)}
-              placeholder="Paste your Gemini API key (AIza...)"
+              placeholder="Paste your Gemini API key"
               className="flex-1"
               required
             />
@@ -206,7 +206,7 @@ function SettingsInner({
               onChange={(e) => setPreferredModel(e.target.value)}
               className="h-10 w-full rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-sm"
             >
-              <option value="">System Default (gemini-4-hydrogen)</option>
+              <option value="">System Default (from backend .env)</option>
               {models.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label}

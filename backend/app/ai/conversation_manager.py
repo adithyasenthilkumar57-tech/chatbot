@@ -7,12 +7,13 @@ import time
 from typing import Any
 
 from google.genai import types
+from google.genai.errors import APIError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.client import GeminiClientService, resolve_user_gemini_key
 from app.ai.context_manager import assemble_user_context
-from app.ai.models_registry import resolve_chat_model
+from app.ai.models_registry import get_fallback_models, resolve_chat_model
 from app.ai.prompt_manager import build_system_instruction
 from app.ai.safety import (
     default_safety_settings,
@@ -164,27 +165,52 @@ async def stream_conversation_reply(
     input_tokens = 0
     output_tokens = 0
     total_tokens = 0
+    used_model = model_name
 
     try:
         yield _sse_event("state", {"animation_state": "SPEAKING"})
-        async for chunk in service.stream_generate(model=model_name, contents=contents, config=config):
-            usage = getattr(chunk, "usage_metadata", None)
-            if usage:
-                input_tokens = int(getattr(usage, "prompt_token_count", 0) or input_tokens)
-                output_tokens = int(getattr(usage, "candidates_token_count", 0) or output_tokens)
-                total_tokens = int(getattr(usage, "total_token_count", 0) or total_tokens)
+        candidate_models = get_fallback_models(model_name)
+        last_api_error: Exception | None = None
+        for idx, candidate_model in enumerate(candidate_models):
+            try:
+                async for chunk in service.stream_generate(
+                    model=candidate_model, contents=contents, config=config
+                ):
+                    used_model = candidate_model
+                    usage = getattr(chunk, "usage_metadata", None)
+                    if usage:
+                        input_tokens = int(getattr(usage, "prompt_token_count", 0) or input_tokens)
+                        output_tokens = int(getattr(usage, "candidates_token_count", 0) or output_tokens)
+                        total_tokens = int(getattr(usage, "total_token_count", 0) or total_tokens)
 
-            candidates = getattr(chunk, "candidates", None) or []
-            if not candidates or not candidates[0].content or not candidates[0].content.parts:
-                continue
-            for part in candidates[0].content.parts:
-                if getattr(part, "function_call", None):
-                    fc = part.function_call
-                    tool_calls_found.append(fc)
-                elif getattr(part, "text", None):
-                    clean_piece = redact_secrets(part.text)
-                    accumulated_text += clean_piece
-                    yield _sse_event("token", {"text": clean_piece})
+                    candidates = getattr(chunk, "candidates", None) or []
+                    if not candidates or not candidates[0].content or not candidates[0].content.parts:
+                        continue
+                    for part in candidates[0].content.parts:
+                        if getattr(part, "function_call", None):
+                            fc = part.function_call
+                            tool_calls_found.append(fc)
+                        elif getattr(part, "text", None):
+                            clean_piece = redact_secrets(part.text)
+                            accumulated_text += clean_piece
+                            yield _sse_event("token", {"text": clean_piece})
+                last_api_error = None
+                break
+            except APIError as api_err:
+                last_api_error = api_err
+                code = getattr(api_err, "code", None)
+                can_fallback = (
+                    not accumulated_text
+                    and not tool_calls_found
+                    and code in {404, 429, 500, 503}
+                    and idx < len(candidate_models) - 1
+                )
+                if can_fallback:
+                    continue
+                raise
+
+        if last_api_error is not None:
+            raise last_api_error
 
         # 4. Handle function calls through ECHO's permission & approval layer
         if tool_calls_found:
@@ -221,7 +247,7 @@ async def stream_conversation_reply(
             ]
             yield _sse_event("state", {"animation_state": "SPEAKING"})
             async for chunk in service.stream_generate(
-                model=model_name,
+                model=used_model,
                 contents=followup_contents,
                 config=types.GenerateContentConfig(
                     system_instruction=system_instruction,
@@ -247,7 +273,7 @@ async def stream_conversation_reply(
             user_id=user.id,
             role="assistant",
             content=final_text,
-            model_used=model_name,
+            model_used=used_model,
             animation_state=final_state,
             metadata_json={"tool_events": proposed_tools, "surface": surface},
             token_count=total_tokens or output_tokens,
@@ -262,7 +288,7 @@ async def stream_conversation_reply(
             db,
             user_id=user.id,
             conversation_id=conversation.id,
-            model_name=model_name,
+            model_name=used_model,
             feature="chat",
             input_tokens=input_tokens,
             output_tokens=output_tokens,
@@ -276,7 +302,7 @@ async def stream_conversation_reply(
             {
                 "message_id": assistant_msg.id,
                 "animation_state": final_state,
-                "model": model_name,
+                "model": used_model,
                 "tool_events": proposed_tools,
                 "latency_ms": latency_ms,
             },

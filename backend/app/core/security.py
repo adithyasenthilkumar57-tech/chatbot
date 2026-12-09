@@ -18,6 +18,7 @@ _ph = PasswordHasher()
 
 _SENSITIVE_MEMORY_PATTERNS = [
     re.compile(r"AIza[0-9A-Za-z\-_]{20,}"),
+    re.compile(r"AQ\.[0-9A-Za-z\-_]{20,}"),
     re.compile(r"sk-[A-Za-z0-9]{20,}"),
     re.compile(r"ghp_[A-Za-z0-9]{20,}"),
     re.compile(r"-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----"),

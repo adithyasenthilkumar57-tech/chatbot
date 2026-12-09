@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     gemini_live_model: str = "gemini-4-live"
     gemini_tts_model: str = "gemini-3.8-flash-tts"
     gemini_stt_model: str = "gemini-3.5-transcribe"
-    gemini_embedding_model: str = "text-embedding-004"
+    gemini_embedding_model: str = "gemini-embedding-001"
     gemini_timeout_seconds: int = 45
 
     # Security & Auth

@@ -71,6 +71,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="h-10 w-10 animate-spin rounded-full border-2 border-violet-500 border-t-transparent" />
           <p className="text-sm text-[var(--echo-fg-muted)]">Waking ECHO workspace...</p>
         </div>
+        <div hidden aria-hidden="true">
+          {children}
+        </div>
       </div>
     );
   }
@@ -94,6 +97,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               Create Account
             </Button>
           </div>
+        </div>
+        <div hidden aria-hidden="true">
+          {children}
         </div>
       </div>
     );

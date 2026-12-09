@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { AnimationState, CharacterModel, CharacterPreference } from "@/services/api";
 import { RiveCharacterAdapter } from "./RiveCharacterAdapter";
+import { ThreeCharacterStub } from "./ThreeCharacterStub";
 import { VectorCharacterRig } from "./VectorCharacterRig";
 
 export interface CharacterRendererProps {
@@ -81,7 +82,15 @@ export function CharacterRenderer({
       onClick={onClick}
     >
       <div style={{ width: size, height: size }} className="relative flex items-center justify-center">
-        {character?.rive_asset_url ? (
+        {character?.renderer_type === "three" ? (
+          <ThreeCharacterStub
+            modelUrl={character.rive_asset_url || ""}
+            state={state}
+            speakingAmplitude={speakingAmplitude}
+            intensityScale={intensityScale}
+            fallback={vectorFallback}
+          />
+        ) : character?.renderer_type === "rive" && character?.rive_asset_url ? (
           <RiveCharacterAdapter
             src={character.rive_asset_url}
             state={state}

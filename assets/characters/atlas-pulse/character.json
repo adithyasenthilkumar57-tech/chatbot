@@ -1,0 +1,12 @@
+{
+  "slug": "atlas-pulse",
+  "name": "Atlas",
+  "status": "production-original-ip",
+  "ipCompliance": {
+    "requiresLicensingForPublicRelease": false,
+    "owner": "ECHO Project Original Mascot"
+  },
+  "defaultVoice": "Charon",
+  "defaultPersonality": "technical",
+  "stateMachine": "EchoCompanionSM"
+}

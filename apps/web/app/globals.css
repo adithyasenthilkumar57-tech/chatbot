@@ -42,8 +42,8 @@
 @theme inline {
   --color-background: var(--echo-bg);
   --color-foreground: var(--echo-fg);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: "Segoe UI Variable", "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, monospace;
 }
 
 html,
@@ -51,7 +51,7 @@ body {
   min-height: 100%;
   background: var(--echo-bg);
   color: var(--echo-fg);
-  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans);
 }
 
 .echo-universe-bg {

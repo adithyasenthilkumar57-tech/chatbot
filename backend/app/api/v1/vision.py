@@ -5,12 +5,13 @@ from io import BytesIO
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from google.genai.errors import APIError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.client import GeminiClientService, resolve_user_gemini_key
 from app.ai.context_manager import assemble_user_context
-from app.ai.models_registry import resolve_chat_model
+from app.ai.models_registry import get_fallback_models, resolve_chat_model
 from app.ai.prompt_manager import build_system_instruction
 from app.ai.safety import sanitize_assistant_output
 from app.ai.usage_tracker import log_model_usage
@@ -110,20 +111,32 @@ async def analyze_screen_capture(
 
     service = GeminiClientService(key_info.api_key)
     try:
-        raw_text, usage = await service.generate_multimodal_image_analysis(
-            model=model_name,
-            image_base64=payload.image_base64,
-            mime_type=payload.mime_type,
-            prompt=payload.prompt,
-            system_instruction=system_instruction,
-        )
+        candidates = get_fallback_models(model_name)
+        raw_text = ""
+        usage = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+        used_model = model_name
+        for idx, cand in enumerate(candidates):
+            try:
+                raw_text, usage = await service.generate_multimodal_image_analysis(
+                    model=cand,
+                    image_base64=payload.image_base64,
+                    mime_type=payload.mime_type,
+                    prompt=payload.prompt,
+                    system_instruction=system_instruction,
+                )
+                used_model = cand
+                break
+            except APIError as api_err:
+                if getattr(api_err, "code", None) in {404, 429, 500, 503} and idx < len(candidates) - 1:
+                    continue
+                raise
         explanation = sanitize_assistant_output(raw_text)
         latency = int((time.perf_counter() - start) * 1000)
         await log_model_usage(
             db,
             user_id=user.id,
             conversation_id=payload.conversation_id,
-            model_name=model_name,
+            model_name=used_model,
             feature="vision",
             input_tokens=usage["input_tokens"],
             output_tokens=usage["output_tokens"],
@@ -135,7 +148,7 @@ async def analyze_screen_capture(
             user_id=user.id,
             event_type="screen_analyzed",
             resource_type="screen",
-            details={"source": payload.capture_source, "model": model_name},
+            details={"source": payload.capture_source, "model": used_model},
         )
 
         if payload.conversation_id:
@@ -163,7 +176,7 @@ async def analyze_screen_capture(
                         user_id=user.id,
                         role="assistant",
                         content=explanation,
-                        model_used=model_name,
+                        model_used=used_model,
                         animation_state="SPEAKING",
                         token_count=usage["total_tokens"],
                     )
@@ -171,7 +184,7 @@ async def analyze_screen_capture(
         await db.commit()
         return {
             "explanation": explanation,
-            "model": model_name,
+            "model": used_model,
             "latency_ms": latency,
             "animation_state": "SPEAKING",
         }

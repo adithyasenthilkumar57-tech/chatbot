@@ -1,0 +1,12 @@
+{
+  "slug": "echo-lumina",
+  "name": "Lumina",
+  "status": "production-original-ip",
+  "ipCompliance": {
+    "requiresLicensingForPublicRelease": false,
+    "owner": "ECHO Project Original Mascot"
+  },
+  "defaultVoice": "Kore",
+  "defaultPersonality": "friendly",
+  "stateMachine": "EchoCompanionSM"
+}
