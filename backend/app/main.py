@@ -38,6 +38,9 @@ app = FastAPI(
     title="ECHO Living AI Companion API",
     version="1.0.0",
     description="Backend API powering ECHO — Living AI Companion backed by Google Gemini.",
+    docs_url="/api/docs",
+    redoc_url="/api/redoc",
+    openapi_url="/api/openapi.json",
     lifespan=lifespan,
 )
 
@@ -52,6 +55,7 @@ app.add_middleware(
 
 
 @app.get("/health")
+@app.get("/api/health")
 async def health():
     return {
         "status": "ok",

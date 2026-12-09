@@ -73,14 +73,15 @@ cd backend
 
 ### 4. Deploy as a Single Unified Link on Vercel
 
-Root [vercel.json](vercel.json) configures **Vercel Services** so `apps/web/` (`/`) and `backend/` (`/api/*`, `/health`) deploy together under **one single project and URL**:
+Root [vercel.json](vercel.json) configures **Vercel Services** so `web` (`apps/web` at `/`) and `backend` (`backend` at `/api/*` and `/health`) deploy together under **one single project and URL** (while `apps/desktop/src-tauri` remains local-only for Windows desktop builds):
 
-1. Import the repository root (`chatbot`) on Vercel (do **not** split into separate frontend/backend projects—Vercel automatically groups them via `vercel.json`).
-2. Add Environment Variables in the Vercel project settings:
+1. Import the repository root (`chatbot`) on Vercel (do **not** split into separate frontend/backend projects—Vercel automatically groups `web` and `backend` via `vercel.json`).
+2. `web` declares a Vercel service binding (`BACKEND_URL`) to `backend`, and all browser calls route same-origin through `/api/(.*)` -> `backend`.
+3. Add Environment Variables in the Vercel project settings:
    - `GEMINI_API_KEY`: Your Google Gemini API key
    - `ECHO_JWT_SECRET` & `ECHO_ENCRYPTION_KEY`: Random 32+ char secrets
    - `DATABASE_URL`: A hosted PostgreSQL URL (`postgresql+asyncpg://...`, e.g. Neon or Supabase) for persistent production storage
-3. Deploy — both the Next.js workspace and FastAPI backend are live on the same single URL!
+4. Deploy — both the Next.js workspace and FastAPI backend are live on the same single URL!
 
 ### 5. Desktop Companion (Tauri 2)
 

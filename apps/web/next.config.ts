@@ -21,7 +21,9 @@ const nextConfig: NextConfig = {
       return [];
     }
     const backendOrigin =
-      process.env.ECHO_INTERNAL_BACKEND_URL || "http://127.0.0.1:8000";
+      process.env.BACKEND_URL ||
+      process.env.ECHO_INTERNAL_BACKEND_URL ||
+      "http://127.0.0.1:8000";
     return [
       {
         source: "/api/:path*",

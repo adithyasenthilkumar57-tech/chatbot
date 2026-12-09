@@ -1,0 +1,14 @@
+.env
+.env.local
+backend/.env
+backend/.venv/
+backend/data/
+backend/.pytest_cache/
+*.db
+*.sqlite
+*.sqlite3
+node_modules/
+apps/web/node_modules/
+apps/web/.next/
+apps/desktop/node_modules/
+apps/desktop/src-tauri/target/
