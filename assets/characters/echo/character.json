@@ -1,0 +1,72 @@
+{
+  "slug": "echo",
+  "name": "ECHO",
+  "tagline": "Your AI Companion. Always Here.",
+  "description": "Official male anime-inspired living AI companion. Features dark layered black-navy hair with violet-blue highlights, expressive violet-blue eyes, an oversized black futuristic hoodie with glowing electric-blue accents and illuminated 'E' emblem, neck headphones, and a silver 'E' pendant.",
+  "referenceImage": "/characters/echo-reference.jpg",
+  "rendererType": "three",
+  "riveAssetUrl": "/characters/echo.riv",
+  "threeModelUrl": null,
+  "defaultVoice": "Fenrir",
+  "defaultPersonality": "friendly",
+  "isBuiltin": true,
+  "isPrototypeIp": false,
+  "licensingNotice": "Official original ECHO intellectual property and visual identity.",
+  "palette": {
+    "hairPrimary": "#111629",
+    "hairShadow": "#070A14",
+    "hairHighlight": "#4F46E5",
+    "eyeIris": "#5B6CFA",
+    "eyeHighlight": "#38BDF8",
+    "accentGlow": "#38BDF8",
+    "outfitPrimary": "#0D101B",
+    "outfitTrim": "#2563EB"
+  },
+  "expressions": [
+    "IDLE",
+    "LISTENING",
+    "THINKING",
+    "SPEAKING",
+    "EXECUTING",
+    "WORKING",
+    "HAPPY",
+    "EXCITED",
+    "CURIOUS",
+    "CONFUSED",
+    "SURPRISED",
+    "SERIOUS",
+    "FOCUSED",
+    "SAD",
+    "LAUGHING",
+    "NOTIFICATION",
+    "SLEEPING",
+    "SLEEP",
+    "SLEEPY",
+    "ERROR"
+  ],
+  "appearanceSchema": {
+    "renderMode": {
+      "type": "select",
+      "label": "Character Engine",
+      "options": ["3d", "2d", "artwork"],
+      "default": "3d"
+    },
+    "outfitTheme": {
+      "type": "select",
+      "label": "Hoodie Style",
+      "options": ["cyber-hoodie", "midnight-stealth", "violet-overdrive"],
+      "default": "cyber-hoodie"
+    },
+    "hairOrnaments": {
+      "type": "boolean",
+      "label": "Headphones, Pendant & Cyber Orb",
+      "default": true
+    },
+    "auraGlow": {
+      "type": "select",
+      "label": "Electric Aura",
+      "options": ["electric-blue", "violet-pulse", "none"],
+      "default": "electric-blue"
+    }
+  }
+}

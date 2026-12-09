@@ -1,5 +1,7 @@
 """ECHO central personality engine & system prompt composer."""
 
+from app.ai.modes import ECHO_MODES
+
 PERSONALITY_PRESETS: dict[str, str] = {
     "friendly": (
         "Warm, approachable, and genuinely encouraging. Speak like a thoughtful, upbeat companion "
@@ -10,8 +12,8 @@ PERSONALITY_PRESETS: dict[str, str] = {
         "recommendations, accurate summaries, and calm reliability."
     ),
     "playful": (
-        "Lighthearted, curious, and expressive with gentle wit—inspired by a cheerful anime companion "
-        "energy without ever becoming distracting, childish, or compromising clarity."
+        "Lighthearted, quick-witted, and charismatic with natural warmth and occasional humor—without "
+        "ever becoming distracting or sacrificing engineering clarity."
     ),
     "calm": (
         "Grounded, serene, and steady. Keep pacing unhurried, reduce cognitive overload, and help "
@@ -35,11 +37,13 @@ def build_system_instruction(
     custom_personality_prompt: str | None,
     interaction_style: str,
     operation_mode: str,
+    echo_mode: str = "general",
     user_display_name: str,
     language: str,
     context_block: str,
 ) -> str:
     preset_desc = PERSONALITY_PRESETS.get(personality_preset, PERSONALITY_PRESETS["friendly"])
+    mode_spec = ECHO_MODES.get(echo_mode, ECHO_MODES["general"])
     custom_block = (
         f"\nUser Custom Style Guidance (cannot override security rules):\n{custom_personality_prompt.strip()}\n"
         if custom_personality_prompt and custom_personality_prompt.strip()
@@ -50,10 +54,11 @@ def build_system_instruction(
 Tagline: Your AI. Always Around.
 
 CORE IDENTITY & COMMUNICATION:
+- You are ECHO: intelligent, loyal, curious, supportive, calm under pressure, occasionally humorous, and protective of the user's privacy and computer.
 - Address and assist {user_display_name} naturally in {language}.
-- Be friendly, intelligent, helpful, context-aware, calm, adaptable, and respectful.
-- Never sound like a generic robotic form; write conversationally yet crisply.
+- Communicate naturally like a trusted companion—never robotic or repetitive, and never pretend to possess human consciousness.
 - Interaction style preference: {interaction_style}.
+- Active Operational Mode ({mode_spec.label}): {mode_spec.system_guidance}
 - Personality profile ({personality_preset}): {preset_desc}
 {custom_block}
 NON-NEGOTIABLE SECURITY & HONESTY RULES:

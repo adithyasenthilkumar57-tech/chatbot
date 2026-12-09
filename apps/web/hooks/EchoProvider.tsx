@@ -72,7 +72,20 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
       setCharacters(charList);
 
       const token = getSessionToken();
-      if (!token) {
+      let resolvedUser: EchoUser | null = null;
+      if (token) {
+        resolvedUser = await echoApi.me();
+      } else {
+        const sess = await echoApi.session().catch(() => ({
+          authenticated: false,
+          user: null,
+        }));
+        if (sess.authenticated && sess.user) {
+          resolvedUser = sess.user;
+        }
+      }
+
+      if (!resolvedUser) {
         setUser(null);
         setSettings(null);
         setPreferences([]);
@@ -81,17 +94,16 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      const [me, prefs, convs] = await Promise.all([
-        echoApi.me(),
+      const [prefs, convs] = await Promise.all([
         echoApi.listCharacterPrefs(),
         echoApi.listConversations(),
       ]);
-      setUser(me);
-      setSettings(me.settings || null);
+      setUser(resolvedUser);
+      setSettings(resolvedUser.settings || null);
       setPreferences(prefs);
       setConversations(convs);
-      applyTheme(me.settings?.theme);
-      if (me.settings?.pause_companion) {
+      applyTheme(resolvedUser.settings?.theme);
+      if (resolvedUser.settings?.pause_companion) {
         setAnimationState("SLEEPING");
       }
     } catch {

@@ -2,10 +2,12 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.client import resolve_user_gemini_key
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_optional_current_user
+from app.core.config import IS_VERCEL
 from app.core.rate_limit import enforce_rate_limit
 from app.core.security import create_access_token, hash_password, verify_password
 from app.database.session import get_db
@@ -28,6 +30,32 @@ from app.services.seed import bootstrap_user_defaults
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def _is_https_request(request: Request) -> bool:
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    return request.url.scheme == "https" or proto == "https" or IS_VERCEL
+
+
+def _set_auth_cookie(response: Response, request: Request, token: str) -> None:
+    response.set_cookie(
+        "echo_token",
+        token,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+        max_age=86400,
+    )
+
+
+def _clear_auth_cookie(response: Response, request: Request) -> None:
+    response.delete_cookie(
+        "echo_token",
+        path="/",
+        samesite="lax",
+        secure=_is_https_request(request),
+    )
 
 
 async def _build_user_out(db: AsyncSession, user: User) -> UserOut:
@@ -61,6 +89,11 @@ async def _build_user_out(db: AsyncSession, user: User) -> UserOut:
             gemini_key_hint=key_info.hint,
             gemini_key_source=key_info.source,
             preferred_model=settings_row.preferred_model,
+            ai_provider=settings_row.ai_provider,
+            local_llm_base_url=settings_row.local_llm_base_url,
+            local_llm_model=settings_row.local_llm_model,
+            echo_mode=settings_row.echo_mode,
+            camera_privacy_locked=settings_row.camera_privacy_locked,
         )
 
     return UserOut(
@@ -104,22 +137,29 @@ async def register(
         password_hash=hash_password(payload.password),
         is_active=True,
     )
-    db.add(user)
-    await db.flush()
-    await bootstrap_user_defaults(db, user, payload.display_name or payload.username)
-    await record_audit(
-        db,
-        user_id=user.id,
-        event_type="auth_register",
-        resource_type="user",
-        resource_id=user.id,
-        ip_address=request.client.host if request.client else None,
-    )
-    await db.commit()
-    await db.refresh(user)
+    try:
+        db.add(user)
+        await db.flush()
+        await bootstrap_user_defaults(db, user, payload.display_name or payload.username)
+        await record_audit(
+            db,
+            user_id=user.id,
+            event_type="auth_register",
+            resource_type="user",
+            resource_id=user.id,
+            ip_address=request.client.host if request.client else None,
+        )
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with that email or username already exists.",
+        ) from exc
 
+    await db.refresh(user)
     token = create_access_token(user.id, {"username": user.username})
-    response.set_cookie("echo_token", token, httponly=True, samesite="lax", max_age=86400)
+    _set_auth_cookie(response, request, token)
     return AuthResponse(access_token=token, user=await _build_user_out(db, user))
 
 
@@ -164,14 +204,24 @@ async def login(
     await db.commit()
 
     token = create_access_token(user.id, {"username": user.username})
-    response.set_cookie("echo_token", token, httponly=True, samesite="lax", max_age=86400)
+    _set_auth_cookie(response, request, token)
     return AuthResponse(access_token=token, user=await _build_user_out(db, user))
 
 
 @router.post("/logout")
-async def logout(response: Response):
-    response.delete_cookie("echo_token")
+async def logout(request: Request, response: Response):
+    _clear_auth_cookie(response, request)
     return {"status": "logged_out"}
+
+
+@router.get("/session")
+async def session_status(
+    user: User | None = Depends(get_optional_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if user is None:
+        return {"authenticated": False, "user": None}
+    return {"authenticated": True, "user": await _build_user_out(db, user)}
 
 
 @router.get("/me", response_model=UserOut)
@@ -221,6 +271,7 @@ async def export_user_data(
 
 @router.delete("/account")
 async def delete_account(
+    request: Request,
     response: Response,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -228,5 +279,5 @@ async def delete_account(
     await record_audit(db, user_id=user.id, event_type="account_deleted", resource_type="user", resource_id=user.id)
     await db.delete(user)
     await db.commit()
-    response.delete_cookie("echo_token")
+    _clear_auth_cookie(response, request)
     return {"status": "deleted"}

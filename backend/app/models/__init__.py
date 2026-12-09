@@ -10,12 +10,15 @@ from app.models.governance import (
     Permission,
     ToolExecution,
 )
+from app.models.knowledge import AgentRun, AgentStep, KnowledgeChunk, KnowledgeSource
 from app.models.memory import Memory
 from app.models.productivity import Project, ProjectFile, Reminder, Task
 from app.models.user import User, UserProfile, UserSettings
 
 __all__ = [
     "ActionApproval",
+    "AgentRun",
+    "AgentStep",
     "Attachment",
     "AuditLog",
     "Character",
@@ -23,6 +26,8 @@ __all__ = [
     "Conversation",
     "Feedback",
     "Integration",
+    "KnowledgeChunk",
+    "KnowledgeSource",
     "Memory",
     "Message",
     "ModelUsage",

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { motion } from "framer-motion";
 import { AnimationState, CharacterModel, CharacterPreference } from "@/services/api";
 import { RiveCharacterAdapter } from "./RiveCharacterAdapter";
 import { ThreeCharacterStub } from "./ThreeCharacterStub";
@@ -17,17 +18,26 @@ export interface CharacterRendererProps {
   className?: string;
 }
 
-const STATE_LABELS: Record<AnimationState, { label: string; dotClass: string }> = {
-  IDLE: { label: "Ready", dotClass: "bg-emerald-400" },
+const STATE_LABELS: Record<string, { label: string; dotClass: string }> = {
+  IDLE: { label: "Online · Ready", dotClass: "bg-sky-400" },
   LISTENING: { label: "Listening", dotClass: "bg-sky-400 animate-ping" },
-  THINKING: { label: "Thinking", dotClass: "bg-violet-400 animate-pulse" },
-  SPEAKING: { label: "Speaking", dotClass: "bg-pink-400 animate-pulse" },
-  HAPPY: { label: "Happy", dotClass: "bg-emerald-400" },
-  CONFUSED: { label: "Clarifying", dotClass: "bg-amber-400" },
-  SURPRISED: { label: "Surprised", dotClass: "bg-pink-400" },
+  THINKING: { label: "Thinking", dotClass: "bg-indigo-400 animate-pulse" },
+  SPEAKING: { label: "Speaking", dotClass: "bg-blue-400 animate-pulse" },
+  EXECUTING: { label: "Executing Task", dotClass: "bg-cyan-400 animate-pulse" },
   WORKING: { label: "Working", dotClass: "bg-indigo-400 animate-pulse" },
-  NOTIFICATION: { label: "Attention", dotClass: "bg-pink-500 animate-ping" },
+  HAPPY: { label: "Happy", dotClass: "bg-emerald-400" },
+  EXCITED: { label: "Excited", dotClass: "bg-sky-400" },
+  CURIOUS: { label: "Curious", dotClass: "bg-violet-400" },
+  CONFUSED: { label: "Clarifying", dotClass: "bg-amber-400" },
+  SURPRISED: { label: "Surprised", dotClass: "bg-sky-400" },
+  SERIOUS: { label: "Serious", dotClass: "bg-indigo-400" },
+  FOCUSED: { label: "Focused", dotClass: "bg-blue-500" },
+  SAD: { label: "Sympathetic", dotClass: "bg-slate-400" },
+  LAUGHING: { label: "Laughing", dotClass: "bg-emerald-400" },
+  NOTIFICATION: { label: "Attention", dotClass: "bg-violet-400 animate-ping" },
   SLEEPING: { label: "Resting", dotClass: "bg-slate-400" },
+  SLEEP: { label: "Resting", dotClass: "bg-slate-400" },
+  SLEEPY: { label: "Sleepy", dotClass: "bg-slate-400" },
   ERROR: { label: "Issue", dotClass: "bg-rose-500" },
 };
 
@@ -42,7 +52,7 @@ export function CharacterRenderer({
   className = "",
 }: CharacterRendererProps) {
   const [pointer, setPointer] = useState({ x: 0, y: 0 });
-  const slug = character?.slug || "anya-forger";
+  const slug = character?.slug || "echo";
   const intensity = (preference?.animation_intensity || "balanced") as
     | "calm"
     | "balanced"
@@ -60,7 +70,7 @@ export function CharacterRenderer({
     return () => window.removeEventListener("mousemove", onMove);
   }, []);
 
-  const vectorFallback = (
+  const vectorRig = (
     <VectorCharacterRig
       slug={slug}
       state={state}
@@ -71,10 +81,13 @@ export function CharacterRenderer({
     />
   );
 
+  const renderMode = String(
+    preference?.appearance_config_json?.renderMode ||
+      (character?.renderer_type === "vector-rig" ? "2d" : "3d")
+  );
+
   const badge = STATE_LABELS[state] || STATE_LABELS.IDLE;
-  const displayName =
-    preference?.custom_name ||
-    (character?.name ? character.name.replace(" (Prototype)", "") : "Echo");
+  const displayName = preference?.custom_name || character?.name || "ECHO";
 
   return (
     <div
@@ -82,13 +95,30 @@ export function CharacterRenderer({
       onClick={onClick}
     >
       <div style={{ width: size, height: size }} className="relative flex items-center justify-center">
-        {character?.renderer_type === "three" ? (
+        {renderMode === "artwork" ? (
+          <motion.div
+            animate={{ y: [0, -3 * intensityScale, 0] }}
+            transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
+            className="relative h-full w-full overflow-hidden rounded-full border-2 border-sky-400/50 bg-[#080B14] shadow-[0_0_28px_rgba(56,189,248,0.28)]"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/characters/echo-reference.jpg"
+              alt="ECHO Official Reference Portrait"
+              className="h-full w-full object-cover object-left-top scale-125"
+            />
+          </motion.div>
+        ) : renderMode === "3d" || character?.renderer_type === "three" ? (
           <ThreeCharacterStub
-            modelUrl={character.rive_asset_url || ""}
+            slug={slug}
+            modelUrl={character?.rive_asset_url || ""}
             state={state}
             speakingAmplitude={speakingAmplitude}
             intensityScale={intensityScale}
-            fallback={vectorFallback}
+            palette={character?.appearance_schema_json?.palette}
+            appearanceConfig={preference?.appearance_config_json || {}}
+            size={size}
+            fallback={vectorRig}
           />
         ) : character?.renderer_type === "rive" && character?.rive_asset_url ? (
           <RiveCharacterAdapter
@@ -98,10 +128,10 @@ export function CharacterRenderer({
             intensityScale={intensityScale}
             pointerX={pointer.x}
             pointerY={pointer.y}
-            fallback={vectorFallback}
+            fallback={vectorRig}
           />
         ) : (
-          vectorFallback
+          vectorRig
         )}
       </div>
 

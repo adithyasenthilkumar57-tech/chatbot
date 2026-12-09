@@ -1,21 +1,50 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Sparkles } from "lucide-react";
 import { useEcho } from "@/hooks/EchoProvider";
+import { AnimationState, echoApi } from "@/services/api";
+import { VectorCharacterRig } from "@/components/character/VectorCharacterRig";
 import { Button, Card, Input } from "@/components/ui/primitives";
 
 export default function RegisterPage() {
   const router = useRouter();
-  const { register } = useEcho();
+  const { user, loading, register } = useEcho();
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [ephemeralNotice, setEphemeralNotice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!loading && user) {
+      router.replace("/");
+    }
+  }, [loading, user, router]);
+
+  useEffect(() => {
+    let active = true;
+    echoApi
+      .health()
+      .then((h) => {
+        if (active && h?.vercel_ephemeral_sqlite_warning) {
+          setEphemeralNotice(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const charState: AnimationState = submitting
+    ? "THINKING"
+    : error
+    ? "CONFUSED"
+    : "HAPPY";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,16 +67,20 @@ export default function RegisterPage() {
 
   return (
     <div className="flex min-h-screen items-center justify-center p-6">
-      <Card className="w-full max-w-md p-8 space-y-6">
+      <Card className="w-full max-w-md p-8 space-y-5">
         <div className="flex flex-col items-center text-center space-y-2">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 via-indigo-600 to-sky-500 text-white shadow-lg">
-            <Sparkles className="h-6 w-6" />
-          </div>
+          <VectorCharacterRig state={charState} intensity="balanced" speakingAmplitude={0} size={126} />
           <h1 className="text-2xl font-semibold tracking-tight">Create your ECHO space</h1>
           <p className="text-sm text-[var(--echo-fg-muted)]">
             Your AI companion, memory vault, and desktop workspace.
           </p>
         </div>
+
+        {ephemeralNotice && (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-[11px] text-amber-200">
+            Heads up: Connect a PostgreSQL <code>DATABASE_URL</code> in Vercel Project Settings for persistent multi-instance accounts.
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
@@ -109,7 +142,7 @@ export default function RegisterPage() {
 
         <p className="text-center text-xs text-[var(--echo-fg-muted)]">
           Already have an account?{" "}
-          <Link href="/login" className="font-medium text-violet-400 hover:underline">
+          <Link href="/login" className="font-medium text-sky-400 hover:underline">
             Sign in
           </Link>
         </p>

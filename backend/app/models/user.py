@@ -74,6 +74,13 @@ class UserSettings(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     gemini_key_hint: Mapped[str | None] = mapped_column(String(32), nullable=True)
     preferred_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
+    # Modular AI Provider & Operational Mode Preferences
+    ai_provider: Mapped[str] = mapped_column(String(32), default="gemini", nullable=False)
+    local_llm_base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    local_llm_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    echo_mode: Mapped[str] = mapped_column(String(32), default="auto", nullable=False)
+    camera_privacy_locked: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
     user: Mapped["User"] = relationship(back_populates="settings")
 
     __table_args__ = (Index("ix_user_settings_user_id", "user_id"),)

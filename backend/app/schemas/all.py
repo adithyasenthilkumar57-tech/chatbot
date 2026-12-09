@@ -58,6 +58,11 @@ class UserSettingsOut(BaseModel):
     gemini_key_hint: str | None = None
     gemini_key_source: str = "none"
     preferred_model: str | None = None
+    ai_provider: str = "gemini"
+    local_llm_base_url: str | None = None
+    local_llm_model: str | None = None
+    echo_mode: str = "auto"
+    camera_privacy_locked: bool = True
 
 
 class UserSettingsUpdate(BaseModel):
@@ -77,6 +82,13 @@ class UserSettingsUpdate(BaseModel):
     operation_mode: Literal["observe", "assist", "execute"] | None = None
     memory_paused: bool | None = None
     preferred_model: str | None = Field(default=None, max_length=64)
+    ai_provider: Literal["gemini", "local_llm", "custom_finetuned"] | None = None
+    local_llm_base_url: str | None = Field(default=None, max_length=255)
+    local_llm_model: str | None = Field(default=None, max_length=128)
+    echo_mode: Literal[
+        "auto", "general", "developer", "system", "study", "research", "productivity", "creative"
+    ] | None = None
+    camera_privacy_locked: bool | None = None
 
 
 class GeminiKeyUpdateRequest(BaseModel):
@@ -420,3 +432,48 @@ class TTSRequest(BaseModel):
     voice_name: str | None = Field(default=None, max_length=64)
     speed: float = Field(default=1.0, ge=0.5, le=2.0)
     language: str = Field(default="en-US", max_length=24)
+
+
+# --- Local / Modular LLM ---
+class LocalLlmTestRequest(BaseModel):
+    base_url: str = Field(min_length=4, max_length=255)
+
+
+# --- System Controls ---
+class VolumeAdjustRequest(BaseModel):
+    action: Literal["up", "down", "mute"] = "up"
+    steps: int = Field(default=4, ge=1, le=25)
+
+
+class BrightnessAdjustRequest(BaseModel):
+    percent: int = Field(ge=10, le=100)
+
+
+# --- Autonomous Agent ---
+class AgentRunCreateRequest(BaseModel):
+    goal: str = Field(min_length=2, max_length=2000)
+    mode: Literal[
+        "auto", "general", "developer", "system", "study", "research", "productivity", "creative"
+    ] = "auto"
+    conversation_id: str | None = None
+    auto_execute: bool = True
+
+
+class AgentStepDecisionRequest(BaseModel):
+    decision: Literal["approved", "rejected"]
+
+
+# --- Knowledge Base & RAG ---
+class KnowledgeSheetSyncRequest(BaseModel):
+    sheet_url_or_id: str = Field(min_length=6, max_length=512)
+    name: str | None = Field(default=None, max_length=160)
+    category: str = Field(default="google_sheet", max_length=48)
+    gid: str = Field(default="0", max_length=24)
+    auto_sync: bool = True
+
+
+class KnowledgeTextIngestRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    content: str = Field(min_length=5, max_length=100000)
+    source_type: Literal["csv", "document"] = "document"
+    category: str = Field(default="dataset", max_length=48)

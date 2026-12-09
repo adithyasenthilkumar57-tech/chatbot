@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Download, KeyRound, Moon, Save, ShieldAlert, Sun, Trash2 } from "lucide-react";
+import { CameraOff, Cpu, Download, KeyRound, Moon, Save, ShieldAlert, Sun, Trash2 } from "lucide-react";
 import { useEcho } from "@/hooks/EchoProvider";
 import { echoApi, EchoUser, UserSettings } from "@/services/api";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui/primitives";
@@ -10,7 +10,7 @@ export default function SettingsPage() {
   const { user, settings, theme, toggleTheme, refreshAll, logout } = useEcho();
   return (
     <SettingsInner
-      key={`${user?.id || "anon"}-${settings?.preferred_model || "default"}`}
+      key={`${user?.id || "anon"}-${settings?.preferred_model || "default"}-${settings?.ai_provider || "gemini"}-${settings?.echo_mode || "auto"}`}
       user={user}
       settings={settings}
       theme={theme}
@@ -40,6 +40,23 @@ function SettingsInner({
   const [occupation, setOccupation] = useState(user?.profile?.occupation || "");
   const [bio, setBio] = useState(user?.profile?.bio || "");
   const [preferredModel, setPreferredModel] = useState(settings?.preferred_model || "");
+  const [aiProvider, setAiProvider] = useState<"gemini" | "local_llm" | "custom_finetuned">(
+    settings?.ai_provider || "gemini"
+  );
+  const [localLlmBaseUrl, setLocalLlmBaseUrl] = useState(
+    settings?.local_llm_base_url || "http://127.0.0.1:11434/v1"
+  );
+  const [localLlmModel, setLocalLlmModel] = useState(settings?.local_llm_model || "llama3.1");
+  const [echoMode, setEchoMode] = useState<NonNullable<UserSettings["echo_mode"]>>(
+    settings?.echo_mode || "auto"
+  );
+  const [cameraPrivacyLocked, setCameraPrivacyLocked] = useState(
+    settings?.camera_privacy_locked ?? true
+  );
+  const [echoModesList, setEchoModesList] = useState<
+    Array<{ id: string; label: string; description: string }>
+  >([]);
+  const [localTestStatus, setLocalTestStatus] = useState<string | null>(null);
   const [models, setModels] = useState<Array<{ id: string; label: string }>>([]);
 
   const [apiKeyInput, setApiKeyInput] = useState("");
@@ -58,6 +75,14 @@ function SettingsInner({
         }
       })
       .catch(() => {});
+    echoApi
+      .listEchoModes()
+      .then((res) => {
+        if (active) {
+          setEchoModesList(res.modes);
+        }
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -68,7 +93,14 @@ function SettingsInner({
     setSaving(true);
     try {
       await echoApi.updateProfile({ display_name: displayName, occupation, bio });
-      await echoApi.updateSettings({ preferred_model: preferredModel || null });
+      await echoApi.updateSettings({
+        preferred_model: preferredModel || null,
+        ai_provider: aiProvider,
+        local_llm_base_url: localLlmBaseUrl.trim() || null,
+        local_llm_model: localLlmModel.trim() || null,
+        echo_mode: echoMode,
+        camera_privacy_locked: cameraPrivacyLocked,
+      });
       await refreshAll();
     } finally {
       setSaving(false);
@@ -225,8 +257,108 @@ function SettingsInner({
             />
           </div>
 
+          {/* Modular AI Provider & Operational Mode Controls */}
+          <div className="space-y-4 border-t border-[var(--echo-border)] pt-4">
+            <div className="flex items-center gap-2 text-xs font-semibold">
+              <Cpu className="h-4 w-4 text-sky-400" />
+              <span>Modular AI Brain & Operational Modes</span>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label className="text-xs text-[var(--echo-fg-muted)]">Primary AI Provider</label>
+                <select
+                  value={aiProvider}
+                  onChange={(e) =>
+                    setAiProvider(e.target.value as "gemini" | "local_llm" | "custom_finetuned")
+                  }
+                  className="h-10 w-full rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-sm"
+                >
+                  <option value="gemini">Google Gemini API (Default Brain)</option>
+                  <option value="local_llm">Local Open-Weight LLM (Ollama / LM Studio)</option>
+                  <option value="custom_finetuned">Custom Fine-Tuned Model Endpoint</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs text-[var(--echo-fg-muted)]">ECHO Operational Mode</label>
+                <select
+                  value={echoMode}
+                  onChange={(e) =>
+                    setEchoMode(e.target.value as NonNullable<UserSettings["echo_mode"]>)
+                  }
+                  className="h-10 w-full rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-sm"
+                >
+                  <option value="auto">Auto-Detect Intent (Recommended)</option>
+                  {echoModesList.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {aiProvider !== "gemini" && (
+              <div className="rounded-2xl border border-[var(--echo-border)] bg-[var(--echo-bg-subtle)]/50 p-4 space-y-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <label className="text-xs text-[var(--echo-fg-muted)]">OpenAI-Compatible Base URL</label>
+                    <Input
+                      value={localLlmBaseUrl}
+                      onChange={(e) => setLocalLlmBaseUrl(e.target.value)}
+                      placeholder="http://127.0.0.1:11434/v1"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs text-[var(--echo-fg-muted)]">Local / Custom Model ID</label>
+                    <Input
+                      value={localLlmModel}
+                      onChange={(e) => setLocalLlmModel(e.target.value)}
+                      placeholder="llama3.1"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={async () => {
+                      setLocalTestStatus("Checking local endpoint...");
+                      const res = await echoApi.testLocalLlm(localLlmBaseUrl);
+                      setLocalTestStatus(
+                        res.connected
+                          ? `Connected! Discovered ${res.models?.length ?? 0} model(s): ${(res.models || []).slice(0, 4).join(", ")}`
+                          : `Offline / unreachable (${res.error || "check server"})`
+                      );
+                    }}
+                  >
+                    Test Endpoint
+                  </Button>
+                  {localTestStatus && (
+                    <span className="text-xs text-[var(--echo-fg-muted)]">{localTestStatus}</span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <label className="flex items-center justify-between rounded-xl border border-[var(--echo-border)] px-3.5 py-2.5 text-xs cursor-pointer">
+              <span className="flex items-center gap-2">
+                <CameraOff className="h-4 w-4 text-emerald-400" />
+                <span>Camera Privacy Lock (blocks camera capture & prevents covert monitoring)</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={cameraPrivacyLocked}
+                onChange={(e) => setCameraPrivacyLocked(e.target.checked)}
+                className="accent-violet-500"
+              />
+            </label>
+          </div>
+
           <Button type="submit" disabled={saving}>
-            <Save className="h-4 w-4" /> {saving ? "Saving..." : "Save Profile"}
+            <Save className="h-4 w-4" /> {saving ? "Saving..." : "Save Profile & AI Settings"}
           </Button>
         </form>
       </Card>

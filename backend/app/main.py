@@ -1,36 +1,42 @@
 """ECHO FastAPI Application Entrypoint."""
 
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+import logging
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 
 from app.api.v1 import (
+    agent,
     auth,
     characters,
     chat,
     files,
     integrations,
+    knowledge,
     memory,
     projects,
     settings as settings_router,
+    system,
     tasks,
     tools,
     usage,
     vision,
     voice,
 )
-from app.core.config import get_settings
+from app.core.config import IS_VERCEL, get_settings
 from app.core.logging import configure_logging
-from app.database.session import AsyncSessionLocal, init_db_models
+from app.database.session import AsyncSessionLocal, ensure_db_ready, init_db_models
 from app.services.seed import seed_builtin_characters
+
+logger = logging.getLogger("echo.api")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     configure_logging()
-    await init_db_models()
-    async with AsyncSessionLocal() as db:
-        await seed_builtin_characters(db)
+    await ensure_db_ready()
     yield
 
 
@@ -54,6 +60,27 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(IntegrityError)
+async def integrity_error_handler(_request: Request, _exc: IntegrityError):
+    return JSONResponse(
+        status_code=409,
+        content={"detail": "A conflicting record already exists."},
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(_request: Request, exc: Exception):
+    logger.exception("Unhandled backend exception: %s", type(exc).__name__)
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": (
+                f"Backend error ({type(exc).__name__}). Verify database connectivity and backend logs."
+            )
+        },
+    )
+
+
 @app.get("/health")
 @app.get("/api/health")
 async def health():
@@ -61,6 +88,9 @@ async def health():
         "status": "ok",
         "service": "echo-backend",
         "env": app_settings.echo_env,
+        "is_vercel": IS_VERCEL,
+        "database_backend": "postgresql" if app_settings.is_postgres else "sqlite",
+        "vercel_ephemeral_sqlite_warning": bool(IS_VERCEL and not app_settings.is_postgres),
         "default_model": app_settings.gemini_model,
         "live_model": app_settings.gemini_live_model,
         "gemini_env_key_present": bool(app_settings.active_gemini_api_key),
@@ -81,3 +111,6 @@ app.include_router(files.router, prefix=API_PREFIX)
 app.include_router(tools.router, prefix=API_PREFIX)
 app.include_router(integrations.router, prefix=API_PREFIX)
 app.include_router(usage.router, prefix=API_PREFIX)
+app.include_router(system.router, prefix=API_PREFIX)
+app.include_router(agent.router, prefix=API_PREFIX)
+app.include_router(knowledge.router, prefix=API_PREFIX)

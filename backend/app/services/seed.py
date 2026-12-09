@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import ROOT_DIR
@@ -16,12 +16,20 @@ ALL_ANIMATION_STATES = [
     "LISTENING",
     "THINKING",
     "SPEAKING",
+    "EXECUTING",
+    "WORKING",
     "HAPPY",
+    "EXCITED",
+    "CURIOUS",
     "CONFUSED",
     "SURPRISED",
-    "WORKING",
+    "SERIOUS",
+    "FOCUSED",
+    "SAD",
+    "LAUGHING",
     "NOTIFICATION",
     "SLEEPING",
+    "SLEEPY",
     "ERROR",
 ]
 
@@ -44,38 +52,97 @@ async def seed_builtin_characters(db: AsyncSession) -> list[Character]:
     if not manifest_path.exists():
         return []
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest_items = manifest.get("characters", [])
+    allowed_slugs = {item["slug"] for item in manifest_items}
     characters: list[Character] = []
 
-    for item in manifest.get("characters", []):
+    for item in manifest_items:
         existing = (
             await db.execute(select(Character).where(Character.slug == item["slug"]))
         ).scalar_one_or_none()
 
+        schema_payload = {
+            "palette": item.get("palette", {}),
+            "fields": item.get("appearanceSchema", {}),
+            "referenceImage": item.get("referenceImage", "/characters/echo-reference.jpg"),
+        }
         if existing is None:
             char = Character(
                 slug=item["slug"],
                 name=item["name"],
                 tagline=item["tagline"],
                 description=item["description"],
-                renderer_type=item.get("rendererType", "vector-rig"),
+                renderer_type=item.get("rendererType", "three"),
                 asset_manifest_path=f"assets/characters/manifest.json#{item['slug']}",
                 rive_asset_url=item.get("riveAssetUrl"),
-                default_voice=item.get("defaultVoice", "Aoede"),
+                default_voice=item.get("defaultVoice", "Fenrir"),
                 default_personality=item.get("defaultPersonality", "friendly"),
                 is_builtin=item.get("isBuiltin", True),
-                is_prototype_ip=item.get("isPrototypeIp", False),
+                is_prototype_ip=False,
                 licensing_notice=item.get("licensingNotice"),
-                appearance_schema_json={
-                    "palette": item.get("palette", {}),
-                    "fields": item.get("appearanceSchema", {}),
-                },
+                appearance_schema_json=schema_payload,
                 animation_states_json=ALL_ANIMATION_STATES,
             )
             db.add(char)
             await db.flush()
             characters.append(char)
         else:
+            existing.name = item["name"]
+            existing.tagline = item["tagline"]
+            existing.description = item["description"]
+            existing.renderer_type = item.get("rendererType", "three")
+            existing.default_voice = item.get("defaultVoice", "Fenrir")
+            existing.is_prototype_ip = False
+            existing.licensing_notice = item.get("licensingNotice")
+            existing.appearance_schema_json = schema_payload
+            existing.animation_states_json = ALL_ANIMATION_STATES
             characters.append(existing)
+
+    # Migrate and remove any obsolete legacy female / prototype character entries
+    primary_echo = next((c for c in characters if c.slug == "echo"), characters[0] if characters else None)
+    obsolete_chars = (
+        await db.execute(
+            select(Character).where(
+                Character.is_builtin.is_(True),
+                Character.slug.notin_(list(allowed_slugs)),
+            )
+        )
+    ).scalars().all()
+    if obsolete_chars:
+        obsolete_ids = [oc.id for oc in obsolete_chars]
+        if primary_echo is not None:
+            existing_user_echo = {
+                row.user_id: row
+                for row in (
+                    await db.execute(
+                        select(CharacterPreference).where(
+                            CharacterPreference.character_id == primary_echo.id
+                        )
+                    )
+                ).scalars().all()
+            }
+            prefs_to_migrate = (
+                await db.execute(
+                    select(CharacterPreference)
+                    .where(CharacterPreference.character_id.in_(obsolete_ids))
+                    .order_by(CharacterPreference.is_active.desc())
+                )
+            ).scalars().all()
+            for pref in prefs_to_migrate:
+                existing_echo_pref = existing_user_echo.get(pref.user_id)
+                if existing_echo_pref is not None:
+                    if pref.is_active:
+                        existing_echo_pref.is_active = True
+                    await db.delete(pref)
+                else:
+                    pref.character_id = primary_echo.id
+                    if (pref.custom_name or "") in {"", "Anya", "Anya (Prototype)", "Lumina", "Atlas", "Aria 3D"}:
+                        pref.custom_name = "ECHO"
+                    if pref.voice_name == "Aoede":
+                        pref.voice_name = "Fenrir"
+                    existing_user_echo[pref.user_id] = pref
+            await db.flush()
+        await db.execute(delete(Character).where(Character.id.in_(obsolete_ids)))
 
     await db.commit()
     return characters
@@ -97,7 +164,7 @@ async def bootstrap_user_defaults(db: AsyncSession, user: User, display_name: st
 
     characters = await seed_builtin_characters(db)
     if characters:
-        # Activate Anya prototype first as requested for private prototype, keeping all interchangeable
+        # Activate official male ECHO companion by default
         existing_prefs = (
             await db.execute(
                 select(CharacterPreference).where(CharacterPreference.user_id == user.id)
@@ -109,8 +176,8 @@ async def bootstrap_user_defaults(db: AsyncSession, user: User, display_name: st
                     CharacterPreference(
                         user_id=user.id,
                         character_id=char.id,
-                        is_active=(char.slug == "anya-forger" or (idx == 0 and all(c.slug != "anya-forger" for c in characters))),
-                        custom_name=char.name.replace(" (Prototype)", ""),
+                        is_active=(char.slug == "echo" or idx == 0),
+                        custom_name=char.name,
                         voice_name=char.default_voice,
                         speaking_speed=1.0,
                         language="en-US",

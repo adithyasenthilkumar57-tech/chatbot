@@ -111,12 +111,21 @@ export type AnimationState =
   | "LISTENING"
   | "THINKING"
   | "SPEAKING"
+  | "EXECUTING"
+  | "WORKING"
   | "HAPPY"
+  | "EXCITED"
+  | "CURIOUS"
   | "CONFUSED"
   | "SURPRISED"
-  | "WORKING"
+  | "SERIOUS"
+  | "FOCUSED"
+  | "SAD"
+  | "LAUGHING"
   | "NOTIFICATION"
   | "SLEEPING"
+  | "SLEEP"
+  | "SLEEPY"
   | "ERROR";
 
 export interface UserProfile {
@@ -148,6 +157,19 @@ export interface UserSettings {
   gemini_key_hint?: string | null;
   gemini_key_source: string;
   preferred_model?: string | null;
+  ai_provider?: "gemini" | "local_llm" | "custom_finetuned";
+  local_llm_base_url?: string | null;
+  local_llm_model?: string | null;
+  echo_mode?:
+    | "auto"
+    | "general"
+    | "developer"
+    | "system"
+    | "study"
+    | "research"
+    | "productivity"
+    | "creative";
+  camera_privacy_locked?: boolean;
 }
 
 export interface EchoUser {
@@ -350,6 +372,8 @@ export const echoApi = {
     }),
 
   logout: () => apiFetch("/auth/logout", { method: "POST" }),
+  session: () =>
+    apiFetch<{ authenticated: boolean; user: EchoUser | null }>("/auth/session"),
   me: () => apiFetch<EchoUser>("/auth/me"),
   exportData: () => apiFetch<Record<string, unknown>>("/auth/export"),
   deleteAccount: () => apiFetch("/auth/account", { method: "DELETE" }),
@@ -739,4 +763,148 @@ export const echoApi = {
       by_model: Record<string, { requests: number; tokens: number }>;
       recent: Array<Record<string, unknown>>;
     }>("/usage/summary"),
+
+  // Modular AI Providers & Operational Modes
+  testLocalLlm: (base_url: string) =>
+    apiFetch<{ connected: boolean; models?: string[]; error?: string }>(
+      "/settings/test-local-llm",
+      { method: "POST", body: JSON.stringify({ base_url }) }
+    ),
+  listEchoModes: () =>
+    apiFetch<{
+      modes: Array<{ id: string; label: string; description: string }>;
+    }>("/settings/modes"),
+
+  // Windows Hands & System Telemetry
+  getSystemTelemetry: () =>
+    apiFetch<{
+      telemetry: {
+        os: string;
+        hostname: string;
+        cpu: { percent: number; logical_cores: number; physical_cores?: number | null };
+        memory: { total_gb: number; used_gb: number; available_gb: number; percent: number };
+        storage: { drive: string; total_gb: number; used_gb: number; free_gb: number; percent: number };
+        battery: { percent: number; power_plugged: boolean; secs_left?: number | null } | null;
+        network: { connected: boolean; active_interfaces: string[]; bytes_sent_mb: number; bytes_recv_mb: number };
+        brightness_percent?: number | null;
+      };
+      allowlisted_apps: string[];
+    }>("/system/telemetry"),
+  listOpenWindows: () =>
+    apiFetch<{ windows: Array<{ title: string; handle: number; class_name: string }> }>(
+      "/system/windows"
+    ),
+  adjustVolume: (action: "up" | "down" | "mute", steps = 4) =>
+    apiFetch<Record<string, unknown>>("/system/volume", {
+      method: "POST",
+      body: JSON.stringify({ action, steps }),
+    }),
+  adjustBrightness: (percent: number) =>
+    apiFetch<Record<string, unknown>>("/system/brightness", {
+      method: "POST",
+      body: JSON.stringify({ percent }),
+    }),
+
+  // Autonomous Task Planner & Emergency Stop
+  listAgentRuns: () =>
+    apiFetch<{
+      runs: Array<{
+        id: string;
+        goal: string;
+        mode: string;
+        status: string;
+        summary?: string | null;
+        created_at: string;
+        completed_at?: string | null;
+        steps: Array<{
+          id: string;
+          run_id: string;
+          step_number: number;
+          tool_name: string;
+          rationale: string;
+          arguments: Record<string, unknown>;
+          risk_level: string;
+          status: string;
+          approval_id?: string | null;
+          result?: Record<string, unknown> | null;
+          verification_note?: string | null;
+        }>;
+      }>;
+    }>("/agent/runs"),
+  createAgentRun: (goal: string, mode = "auto", auto_execute = true) =>
+    apiFetch<{ run: Record<string, unknown> }>("/agent/runs", {
+      method: "POST",
+      body: JSON.stringify({ goal, mode, auto_execute }),
+    }),
+  decideAgentStep: (runId: string, stepId: string, decision: "approved" | "rejected") =>
+    apiFetch<{ run: Record<string, unknown> }>(
+      `/agent/runs/${runId}/steps/${stepId}/decision`,
+      { method: "POST", body: JSON.stringify({ decision }) }
+    ),
+  triggerEmergencyStop: () =>
+    apiFetch<{
+      stopped: boolean;
+      cancelled_runs: number;
+      cancelled_steps: number;
+      operation_mode_reset_to: string;
+    }>("/agent/emergency-stop", { method: "POST" }),
+
+  // Google Sheets & RAG Knowledge Base
+  listKnowledgeSources: () =>
+    apiFetch<{
+      sources: Array<{
+        id: string;
+        source_type: string;
+        name: string;
+        category: string;
+        source_url?: string | null;
+        sync_status: string;
+        auto_sync: boolean;
+        chunk_count: number;
+        last_synced_at?: string | null;
+        created_at: string;
+      }>;
+    }>("/knowledge/sources"),
+  syncGoogleSheet: (sheet_url_or_id: string, name?: string, category = "google_sheet") =>
+    apiFetch<{ source: Record<string, unknown> }>("/knowledge/google-sheet", {
+      method: "POST",
+      body: JSON.stringify({ sheet_url_or_id, name: name || null, category }),
+    }),
+  ingestKnowledgeText: (
+    name: string,
+    content: string,
+    source_type: "csv" | "document" = "document",
+    category = "dataset"
+  ) =>
+    apiFetch<{ source: Record<string, unknown> }>("/knowledge/text", {
+      method: "POST",
+      body: JSON.stringify({ name, content, source_type, category }),
+    }),
+  uploadKnowledgeFile: async (file: File, category = "document") => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("category", category);
+    return apiFetch<{ source: Record<string, unknown> }>("/knowledge/upload", {
+      method: "POST",
+      body: fd,
+    });
+  },
+  searchKnowledge: (q: string) =>
+    apiFetch<{
+      results: Array<{
+        source_name: string;
+        category: string;
+        title?: string | null;
+        content: string;
+        score: number;
+      }>;
+    }>(`/knowledge/search?q=${encodeURIComponent(q)}`),
+  deleteKnowledgeSource: (id: string) =>
+    apiFetch<{ deleted: boolean }>(`/knowledge/sources/${id}`, { method: "DELETE" }),
+  getGoogleOAuthStatus: () =>
+    apiFetch<{
+      oauth_configured: boolean;
+      public_sheet_csv_supported: boolean;
+      setup_instructions: string;
+    }>("/knowledge/google-oauth/status"),
 };

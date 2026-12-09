@@ -1,19 +1,32 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Sparkles } from "lucide-react";
 import { useEcho } from "@/hooks/EchoProvider";
+import { AnimationState } from "@/services/api";
+import { VectorCharacterRig } from "@/components/character/VectorCharacterRig";
 import { Button, Card, Input } from "@/components/ui/primitives";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login } = useEcho();
+  const { user, loading, login } = useEcho();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!loading && user) {
+      router.replace("/");
+    }
+  }, [loading, user, router]);
+
+  const charState: AnimationState = submitting
+    ? "THINKING"
+    : error
+    ? "CONFUSED"
+    : "IDLE";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,11 +44,9 @@ export default function LoginPage() {
 
   return (
     <div className="flex min-h-screen items-center justify-center p-6">
-      <Card className="w-full max-w-md p-8 space-y-6">
+      <Card className="w-full max-w-md p-8 space-y-5">
         <div className="flex flex-col items-center text-center space-y-2">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 via-indigo-600 to-sky-500 text-white shadow-lg">
-            <Sparkles className="h-6 w-6" />
-          </div>
+          <VectorCharacterRig state={charState} intensity="balanced" speakingAmplitude={0} size={126} />
           <h1 className="text-2xl font-semibold tracking-tight">Welcome back to ECHO</h1>
           <p className="text-sm text-[var(--echo-fg-muted)]">
             Your living AI companion is waiting.
@@ -81,7 +92,7 @@ export default function LoginPage() {
 
         <p className="text-center text-xs text-[var(--echo-fg-muted)]">
           New to ECHO?{" "}
-          <Link href="/register" className="font-medium text-violet-400 hover:underline">
+          <Link href="/register" className="font-medium text-sky-400 hover:underline">
             Create an account
           </Link>
         </p>

@@ -47,3 +47,27 @@ async def get_current_user(
             detail="Account not found or inactive.",
         )
     return user
+
+
+async def get_optional_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    request: Request = None,  # type: ignore[assignment]
+    db: AsyncSession = Depends(get_db),
+) -> User | None:
+    token: str | None = credentials.credentials if credentials else None
+    if not token and request is not None:
+        token = request.cookies.get("echo_token")
+    if not token:
+        return None
+    try:
+        payload = decode_access_token(token)
+        user_id = payload.get("sub")
+        if not user_id:
+            return None
+    except (jwt.PyJWTError, ValueError):
+        return None
+
+    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if user is None or not user.is_active:
+        return None
+    return user

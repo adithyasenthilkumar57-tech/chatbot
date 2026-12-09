@@ -4,6 +4,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -53,6 +54,8 @@ class Settings(BaseSettings):
 
     # Database (defaults to async SQLite locally or /tmp on Vercel; PostgreSQL+asyncpg in production)
     database_url: str = f"sqlite+aiosqlite:///{(DEFAULT_DATA_DIR / 'echo.db').as_posix()}"
+    postgres_url: str | None = Field(default=None, alias="POSTGRES_URL")
+    postgres_prisma_url: str | None = Field(default=None, alias="POSTGRES_PRISMA_URL")
 
     # Optional Redis
     redis_url: str | None = None
@@ -99,8 +102,51 @@ class Settings(BaseSettings):
         return path
 
     @property
+    def raw_database_url(self) -> str:
+        """Resolve explicit DATABASE_URL or Vercel/Neon POSTGRES_URL fallbacks."""
+        default_sqlite = f"sqlite+aiosqlite:///{(DEFAULT_DATA_DIR / 'echo.db').as_posix()}"
+        if self.database_url and self.database_url != default_sqlite:
+            return self.database_url.strip()
+        for candidate in (self.postgres_url, self.postgres_prisma_url):
+            if candidate and candidate.strip():
+                return candidate.strip()
+        return self.database_url
+
+    @property
+    def normalized_database_url(self) -> str:
+        """Convert postgres:// or postgresql:// URLs to postgresql+asyncpg:// and strip incompatible SSL query args."""
+        raw = self.raw_database_url
+        if raw.startswith("postgres://"):
+            raw = "postgresql+asyncpg://" + raw[len("postgres://") :]
+        elif raw.startswith("postgresql://") and "+asyncpg" not in raw:
+            raw = "postgresql+asyncpg://" + raw[len("postgresql://") :]
+
+        if raw.startswith("postgresql+asyncpg://"):
+            parsed = urlparse(raw)
+            qs = parse_qs(parsed.query, keep_blank_values=True)
+            for unsupported in ("sslmode", "channel_binding", "supa", "pgbouncer"):
+                qs.pop(unsupported, None)
+            clean_query = urlencode({k: v[-1] for k, v in qs.items()})
+            return urlunparse(parsed._replace(query=clean_query))
+        return raw
+
+    @property
+    def database_connect_args(self) -> dict:
+        raw = self.raw_database_url
+        url = self.normalized_database_url
+        if url.startswith("sqlite"):
+            return {"check_same_thread": False}
+        if url.startswith("postgresql+asyncpg://"):
+            parsed = urlparse(raw)
+            qs = parse_qs(parsed.query)
+            ssl_mode = (qs.get("sslmode") or [""])[0].lower()
+            if ssl_mode in {"require", "verify-ca", "verify-full", "prefer"} or IS_VERCEL:
+                return {"ssl": "require"}
+        return {}
+
+    @property
     def is_postgres(self) -> bool:
-        return self.database_url.startswith("postgresql")
+        return self.normalized_database_url.startswith("postgresql")
 
     def ensure_runtime_dirs(self) -> None:
         try:

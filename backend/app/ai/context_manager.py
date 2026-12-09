@@ -3,6 +3,8 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.modes import detect_echo_mode
+from app.knowledge.rag import retrieve_knowledge_context
 from app.memory.service import retrieve_relevant_memories
 from app.models.character import Character, CharacterPreference
 from app.models.productivity import Project, Task
@@ -64,7 +66,15 @@ async def assemble_user_context(
         else []
     )
 
+    knowledge_hits = await retrieve_knowledge_context(
+        db, user_id=user.id, query=query, limit=4
+    )
+    echo_mode = detect_echo_mode(
+        settings_row.echo_mode if settings_row else "auto", query
+    )
+
     lines: list[str] = ["CURRENT PERMITTED CONTEXT:"]
+    lines.append(f"- Operational Mode: {echo_mode.upper()}")
     if profile and profile.occupation:
         lines.append(f"- User occupation: {profile.occupation}")
     if settings_row:
@@ -89,16 +99,27 @@ async def assemble_user_context(
         for m in memories:
             lines.append(f"  * [{m.category}] {m.title}: {m.content}")
 
+    if knowledge_hits:
+        lines.append("- Connected Knowledge Base / RAG Excerpts:")
+        for hit in knowledge_hits:
+            lines.append(
+                f"  * [{hit['source_name']} | {hit['category']}] {hit['title']}: {hit['content']}"
+            )
+
     return {
         "display_name": profile.display_name if profile else user.username,
         "operation_mode": settings_row.operation_mode if settings_row else "observe",
         "preferred_model": settings_row.preferred_model if settings_row else None,
+        "ai_provider": settings_row.ai_provider if settings_row else "gemini",
+        "local_llm_base_url": settings_row.local_llm_base_url if settings_row else None,
+        "local_llm_model": settings_row.local_llm_model if settings_row else None,
+        "echo_mode": echo_mode,
         "character_name": (pref.custom_name if pref and pref.custom_name else (char.name if char else "Echo")),
         "personality_preset": pref.personality_preset if pref else "friendly",
         "custom_personality_prompt": pref.custom_personality_prompt if pref else None,
         "interaction_style": pref.interaction_style if pref else "conversational",
         "language": pref.language if pref else "en-US",
-        "voice_name": pref.voice_name if pref else "Aoede",
+        "voice_name": pref.voice_name if pref else "Fenrir",
         "speaking_speed": pref.speaking_speed if pref else 1.0,
         "context_block": "\n".join(lines),
     }

@@ -1,17 +1,25 @@
 {
-  "version": "1.0.0",
+  "version": "2.0.0",
   "stateMachineName": "EchoCompanionSM",
   "states": [
     "IDLE",
     "LISTENING",
     "THINKING",
     "SPEAKING",
+    "EXECUTING",
+    "WORKING",
     "HAPPY",
+    "EXCITED",
+    "CURIOUS",
     "CONFUSED",
     "SURPRISED",
-    "WORKING",
+    "SERIOUS",
+    "FOCUSED",
+    "SAD",
+    "LAUGHING",
     "NOTIFICATION",
     "SLEEPING",
+    "SLEEPY",
     "ERROR"
   ],
   "stateIndexMap": {
@@ -19,19 +27,27 @@
     "LISTENING": 1,
     "THINKING": 2,
     "SPEAKING": 3,
-    "HAPPY": 4,
-    "CONFUSED": 5,
-    "SURPRISED": 6,
-    "WORKING": 7,
-    "NOTIFICATION": 8,
-    "SLEEPING": 9,
-    "ERROR": 10
+    "EXECUTING": 4,
+    "WORKING": 4,
+    "HAPPY": 5,
+    "EXCITED": 6,
+    "CURIOUS": 7,
+    "CONFUSED": 8,
+    "SURPRISED": 9,
+    "SERIOUS": 10,
+    "FOCUSED": 11,
+    "SAD": 12,
+    "LAUGHING": 13,
+    "NOTIFICATION": 14,
+    "SLEEPING": 15,
+    "SLEEPY": 15,
+    "ERROR": 16
   },
   "inputs": {
     "stateIndex": {
       "type": "number",
-      "range": [0, 10],
-      "description": "Maps directly to the 11 companion animation states."
+      "range": [0, 16],
+      "description": "Maps directly to ECHO's full expression and animation state space."
     },
     "speakingAmplitude": {
       "type": "number",

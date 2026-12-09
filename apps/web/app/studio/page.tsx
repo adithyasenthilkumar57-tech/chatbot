@@ -18,10 +18,16 @@ const ALL_STATES: AnimationState[] = [
   "LISTENING",
   "THINKING",
   "SPEAKING",
+  "EXECUTING",
   "HAPPY",
+  "EXCITED",
+  "CURIOUS",
   "CONFUSED",
   "SURPRISED",
-  "WORKING",
+  "SERIOUS",
+  "FOCUSED",
+  "SAD",
+  "LAUGHING",
   "NOTIFICATION",
   "SLEEPING",
   "ERROR",
@@ -75,14 +81,14 @@ function StudioInner({
   >([]);
   const [voices, setVoices] = useState<Array<{ id: string; label: string }>>([]);
 
-  const [customName, setCustomName] = useState(activePreference?.custom_name || "");
-  const [voiceName, setVoiceName] = useState(activePreference?.voice_name || "Aoede");
+  const [customName, setCustomName] = useState(activePreference?.custom_name || "ECHO");
+  const [voiceName, setVoiceName] = useState(activePreference?.voice_name || "Fenrir");
   const [speakingSpeed, setSpeakingSpeed] = useState(
     activePreference?.speaking_speed ?? 1.0
   );
   const [language, setLanguage] = useState(activePreference?.language || "en-US");
   const [personality, setPersonality] = useState<CharacterPreference["personality_preset"]>(
-    activePreference?.personality_preset || "playful"
+    activePreference?.personality_preset || "friendly"
   );
   const [customPrompt, setCustomPrompt] = useState(
     activePreference?.custom_personality_prompt || ""
@@ -152,6 +158,10 @@ function StudioInner({
     }
   };
 
+  const isDefault3D = activeCharacter?.renderer_type === "three";
+  const effectiveRenderMode = String(
+    appearance.renderMode || (isDefault3D ? "3d" : "2d")
+  );
   const schemaFields = activeCharacter?.appearance_schema_json?.fields || {};
 
   return (
@@ -160,7 +170,7 @@ function StudioInner({
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Character Studio</h1>
           <p className="text-sm text-[var(--echo-fg-muted)]">
-            Customize character identity, animations, voice, and personality independently of the Gemini brain.
+            Customize character identity, 2D/3D renderer, animations, voice, and personality independently of the Gemini brain.
           </p>
         </div>
         <Button onClick={handleSave} disabled={saving}>
@@ -169,8 +179,8 @@ function StudioInner({
         </Button>
       </div>
 
-      {/* Character Interchangeable Cards */}
-      <div className="grid gap-4 md:grid-cols-3">
+      {/* Character Card Grid */}
+      <div className="grid gap-4 sm:grid-cols-2">
         {characters.map((c) => {
           const isActive = c.id === activeCharacter?.id;
           return (
@@ -179,7 +189,7 @@ function StudioInner({
               onClick={() => handleSelectCharacter(c.id)}
               className={`cursor-pointer p-4 transition-all ${
                 isActive
-                  ? "border-violet-500/60 bg-violet-500/10 shadow-md"
+                  ? "border-sky-500/60 bg-sky-500/10 shadow-md"
                   : "hover:border-[var(--echo-border-strong)]"
               }`}
             >
@@ -188,17 +198,31 @@ function StudioInner({
                   <h2 className="text-sm font-semibold">{c.name}</h2>
                   <p className="text-xs text-[var(--echo-fg-muted)] mt-0.5">{c.tagline}</p>
                 </div>
-                {isActive && <Badge tone="violet">Active</Badge>}
+                {isActive && <Badge tone="blue">Active</Badge>}
               </div>
+              <p className="mt-2 text-xs text-[var(--echo-fg-muted)]">{c.description}</p>
               <div className="mt-3 flex flex-wrap gap-1.5">
-                <Badge tone={c.is_prototype_ip ? "pink" : "success"}>
-                  {c.is_prototype_ip ? "Private Prototype IP" : "Original ECHO IP"}
-                </Badge>
+                <Badge tone="success">Official Male ECHO Identity</Badge>
                 <Badge>{c.renderer_type}</Badge>
               </div>
             </Card>
           );
         })}
+
+        <Card className="overflow-hidden p-4 flex items-center gap-4">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/characters/echo-reference.jpg"
+            alt="ECHO Official Character Reference Sheet"
+            className="h-24 w-36 rounded-xl object-cover border border-sky-500/30 shrink-0"
+          />
+          <div className="space-y-1">
+            <div className="text-xs font-semibold text-sky-400">Authoritative Character Sheet</div>
+            <p className="text-[11px] text-[var(--echo-fg-muted)] leading-relaxed">
+              Layered dark-navy hair, violet-blue eyes, black futuristic hoodie with electric-blue E emblem, neck headphones &amp; silver pendant.
+            </p>
+          </div>
+        </Card>
       </div>
 
       {activeCharacter?.is_prototype_ip && activeCharacter.licensing_notice && (
@@ -214,6 +238,45 @@ function StudioInner({
       <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
         {/* Live Character Preview & 11-State Tester */}
         <Card className="p-6 flex flex-col items-center space-y-5">
+          <div className="flex w-full items-center justify-between gap-2 text-xs">
+            <span className="font-medium text-[var(--echo-fg-muted)]">Render Engine</span>
+            <div className="inline-flex rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-subtle)] p-0.5">
+              <button
+                type="button"
+                onClick={() => setAppearance((prev) => ({ ...prev, renderMode: "2d" }))}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                  effectiveRenderMode === "2d"
+                    ? "bg-violet-600 text-white"
+                    : "text-[var(--echo-fg-muted)] hover:text-[var(--echo-fg)]"
+                }`}
+              >
+                2D Vector
+              </button>
+              <button
+                type="button"
+                onClick={() => setAppearance((prev) => ({ ...prev, renderMode: "3d" }))}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                  effectiveRenderMode === "3d"
+                    ? "bg-sky-600 text-white"
+                    : "text-[var(--echo-fg-muted)] hover:text-[var(--echo-fg)]"
+                }`}
+              >
+                3D Three.js
+              </button>
+              <button
+                type="button"
+                onClick={() => setAppearance((prev) => ({ ...prev, renderMode: "artwork" }))}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                  effectiveRenderMode === "artwork"
+                    ? "bg-indigo-600 text-white"
+                    : "text-[var(--echo-fg-muted)] hover:text-[var(--echo-fg)]"
+                }`}
+              >
+                Reference
+              </button>
+            </div>
+          </div>
+
           <CharacterRenderer
             character={activeCharacter}
             preference={{
@@ -253,7 +316,7 @@ function StudioInner({
 
           <div className="w-full space-y-2 border-t border-[var(--echo-border)] pt-4">
             <div className="text-xs font-semibold text-[var(--echo-fg-muted)]">
-              Animation State Machine (11 States)
+              Expression &amp; Animation State Machine ({ALL_STATES.length} States)
             </div>
             <div className="flex flex-wrap gap-1.5">
               {ALL_STATES.map((st) => (
@@ -281,7 +344,7 @@ function StudioInner({
               <Input
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
-                placeholder="Anya"
+                placeholder="ECHO"
               />
             </div>
 

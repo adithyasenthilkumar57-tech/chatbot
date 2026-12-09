@@ -4,17 +4,26 @@ import React, { useEffect, useState } from "react";
 import { useRive } from "@rive-app/react-canvas";
 import { AnimationState } from "@/services/api";
 
-const STATE_INDEX_MAP: Record<AnimationState, number> = {
+const STATE_INDEX_MAP: Record<string, number> = {
   IDLE: 0,
   LISTENING: 1,
   THINKING: 2,
   SPEAKING: 3,
   HAPPY: 4,
+  EXCITED: 4,
+  LAUGHING: 4,
   CONFUSED: 5,
+  CURIOUS: 5,
   SURPRISED: 6,
   WORKING: 7,
+  EXECUTING: 7,
+  FOCUSED: 7,
+  SERIOUS: 7,
   NOTIFICATION: 8,
   SLEEPING: 9,
+  SLEEP: 9,
+  SLEEPY: 9,
+  SAD: 9,
   ERROR: 10,
 };
 

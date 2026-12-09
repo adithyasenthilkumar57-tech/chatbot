@@ -1,4 +1,4 @@
-"""Permission-based Computer Assistance Engine (OBSERVE / ASSIST / EXECUTE)."""
+"""Permission-based Computer Assistance Engine (OBSERVE / ASSIST / EXECUTE) with 3-tier Risk Governance."""
 
 from dataclasses import dataclass
 from sqlalchemy import select
@@ -17,7 +17,7 @@ class ToolPolicy:
     description: str
     required_mode: str
     required_scope: str | None
-    risk_level: str
+    risk_level: str  # "low" | "moderate" | "high"
     always_requires_confirmation: bool
 
 
@@ -47,9 +47,25 @@ ALLOWLISTED_TOOLS: dict[str, ToolPolicy] = {
         risk_level="low",
         always_requires_confirmation=False,
     ),
+    "get_system_telemetry": ToolPolicy(
+        name="get_system_telemetry",
+        description="Read live CPU, RAM, storage, battery, network, and brightness metrics.",
+        required_mode="observe",
+        required_scope=None,
+        risk_level="low",
+        always_requires_confirmation=False,
+    ),
+    "list_open_windows": ToolPolicy(
+        name="list_open_windows",
+        description="List currently visible desktop application windows.",
+        required_mode="observe",
+        required_scope=None,
+        risk_level="low",
+        always_requires_confirmation=False,
+    ),
     "search_workspace_files": ToolPolicy(
         name="search_workspace_files",
-        description="Search and list files inside the user's sandboxed ECHO workspace.",
+        description="Search and list files inside ECHO's approved directories and sandbox.",
         required_mode="observe",
         required_scope="files_read",
         risk_level="low",
@@ -57,9 +73,17 @@ ALLOWLISTED_TOOLS: dict[str, ToolPolicy] = {
     ),
     "read_workspace_file": ToolPolicy(
         name="read_workspace_file",
-        description="Read a text excerpt from a file inside the user's sandboxed ECHO workspace.",
+        description="Read text or PDF content from an approved directory or workspace file.",
         required_mode="observe",
         required_scope="files_read",
+        risk_level="low",
+        always_requires_confirmation=False,
+    ),
+    "fetch_webpage_text": ToolPolicy(
+        name="fetch_webpage_text",
+        description="Fetch and extract clean text from a public HTTPS webpage for Research Mode.",
+        required_mode="observe",
+        required_scope="browser_assist",
         risk_level="low",
         always_requires_confirmation=False,
     ),
@@ -87,35 +111,75 @@ ALLOWLISTED_TOOLS: dict[str, ToolPolicy] = {
         risk_level="low",
         always_requires_confirmation=True,
     ),
+    "open_approved_url": ToolPolicy(
+        name="open_approved_url",
+        description="Open an HTTPS URL in the user's default browser.",
+        required_mode="assist",
+        required_scope="browser_assist",
+        risk_level="low",
+        always_requires_confirmation=True,
+    ),
+    "launch_approved_app": ToolPolicy(
+        name="launch_approved_app",
+        description="Launch an allowlisted desktop app (antigravity, vscode, notepad, calculator, explorer, terminal, browser).",
+        required_mode="execute",
+        required_scope="app_launch",
+        risk_level="low",
+        always_requires_confirmation=True,
+    ),
+    "control_window": ToolPolicy(
+        name="control_window",
+        description="Focus, minimize, maximize, or close an open window.",
+        required_mode="execute",
+        required_scope="app_launch",
+        risk_level="moderate",
+        always_requires_confirmation=True,
+    ),
+    "set_system_volume": ToolPolicy(
+        name="set_system_volume",
+        description="Step system audio volume up/down or mute.",
+        required_mode="execute",
+        required_scope="app_launch",
+        risk_level="moderate",
+        always_requires_confirmation=True,
+    ),
+    "set_display_brightness": ToolPolicy(
+        name="set_display_brightness",
+        description="Adjust Windows display brightness (10-100%).",
+        required_mode="execute",
+        required_scope="app_launch",
+        risk_level="moderate",
+        always_requires_confirmation=True,
+    ),
+    "create_approved_directory": ToolPolicy(
+        name="create_approved_directory",
+        description="Create a folder inside the user's sandboxed ECHO workspace.",
+        required_mode="execute",
+        required_scope="files_write",
+        risk_level="moderate",
+        always_requires_confirmation=True,
+    ),
     "create_workspace_file": ToolPolicy(
         name="create_workspace_file",
         description="Create or update a document inside the user's sandboxed ECHO workspace.",
         required_mode="execute",
         required_scope="files_write",
-        risk_level="medium",
+        risk_level="moderate",
+        always_requires_confirmation=True,
+    ),
+    "move_or_copy_sandbox_file": ToolPolicy(
+        name="move_or_copy_sandbox_file",
+        description="Move or copy a file inside the user's sandboxed ECHO workspace.",
+        required_mode="execute",
+        required_scope="files_write",
+        risk_level="moderate",
         always_requires_confirmation=True,
     ),
     "delete_workspace_file": ToolPolicy(
         name="delete_workspace_file",
-        description="Delete a file inside the user's sandboxed ECHO workspace.",
+        description="Delete a file inside the user's sandboxed ECHO workspace (high risk).",
         required_mode="execute",
         required_scope="files_write",
-        risk_level="high",
-        always_requires_confirmation=True,
-    ),
-    "open_approved_url": ToolPolicy(
-        name="open_approved_url",
-        description="Open an HTTPS URL in the user's default browser after approval.",
-        required_mode="assist",
-        required_scope="browser_assist",
-        risk_level="medium",
-        always_requires_confirmation=True,
-    ),
-    "launch_approved_app": ToolPolicy(
-        name="launch_approved_app",
-        description="Launch an allowlisted desktop application (e.g. notepad, calculator, vscode, browser).",
-        required_mode="execute",
-        required_scope="app_launch",
         risk_level="high",
         always_requires_confirmation=True,
     ),
@@ -158,7 +222,7 @@ async def evaluate_tool_permission(
             requires_approval=False,
             reason=(
                 f"Operation mode is '{user_mode.upper()}', but '{tool_name}' requires "
-                f"'{policy.required_mode.upper()}' mode. Update your mode in Settings -> Permissions."
+                f"'{policy.required_mode.upper()}' mode. Update your mode in Permissions."
             ),
             policy=policy,
             user_mode=user_mode,
@@ -179,13 +243,13 @@ async def evaluate_tool_permission(
                 requires_approval=False,
                 reason=(
                     f"Permission '{policy.required_scope}' is currently disabled. "
-                    "Enable it explicitly in Settings -> Permissions."
+                    "Enable it explicitly in Permissions."
                 ),
                 policy=policy,
                 user_mode=user_mode,
             )
 
-    # In ASSIST mode, even low-risk write actions always stay pending approval.
+    # High-risk tools always require confirmation; in ASSIST mode write actions require confirmation.
     needs_confirmation = policy.always_requires_confirmation or (
         user_mode == "assist" and policy.required_mode != "observe"
     )

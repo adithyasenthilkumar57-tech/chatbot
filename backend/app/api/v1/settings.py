@@ -6,6 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.client import GeminiClientService, resolve_user_gemini_key
 from app.ai.models_registry import get_supported_models
+from app.ai.modes import ECHO_MODES
+from app.ai.providers import check_openai_compatible_health
 from app.api.deps import get_current_user
 from app.core.security import encrypt_secret, mask_api_key
 from app.database.session import get_db
@@ -13,6 +15,7 @@ from app.models.governance import Integration
 from app.models.user import User, UserProfile, UserSettings
 from app.schemas.all import (
     GeminiKeyUpdateRequest,
+    LocalLlmTestRequest,
     UserProfileOut,
     UserProfileUpdate,
     UserSettingsOut,
@@ -44,10 +47,7 @@ async def update_profile(
     return UserProfileOut.model_validate(profile)
 
 
-@router.get("/settings", response_model=UserSettingsOut)
-async def get_settings_route(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    row = (await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))).scalar_one()
-    key_info = await resolve_user_gemini_key(db, user.id)
+def _serialize_settings(row: UserSettings, key_info) -> UserSettingsOut:
     return UserSettingsOut(
         theme=row.theme,
         companion_enabled=row.companion_enabled,
@@ -68,7 +68,19 @@ async def get_settings_route(user: User = Depends(get_current_user), db: AsyncSe
         gemini_key_hint=key_info.hint,
         gemini_key_source=key_info.source,
         preferred_model=row.preferred_model,
+        ai_provider=row.ai_provider,
+        local_llm_base_url=row.local_llm_base_url,
+        local_llm_model=row.local_llm_model,
+        echo_mode=row.echo_mode,
+        camera_privacy_locked=row.camera_privacy_locked,
     )
+
+
+@router.get("/settings", response_model=UserSettingsOut)
+async def get_settings_route(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    row = (await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))).scalar_one()
+    key_info = await resolve_user_gemini_key(db, user.id)
+    return _serialize_settings(row, key_info)
 
 
 @router.patch("/settings", response_model=UserSettingsOut)
@@ -93,27 +105,29 @@ async def update_settings_route(
     await db.commit()
     await db.refresh(row)
     key_info = await resolve_user_gemini_key(db, user.id)
-    return UserSettingsOut(
-        theme=row.theme,
-        companion_enabled=row.companion_enabled,
-        companion_always_on_top=row.companion_always_on_top,
-        companion_size=row.companion_size,
-        companion_position_json=row.companion_position_json,
-        global_shortcut=row.global_shortcut,
-        startup_launch=row.startup_launch,
-        pause_companion=row.pause_companion,
-        voice_wake_word_enabled=row.voice_wake_word_enabled,
-        voice_language=row.voice_language,
-        voice_speed=row.voice_speed,
-        mic_permission_granted=row.mic_permission_granted,
-        screen_permission_granted=row.screen_permission_granted,
-        operation_mode=row.operation_mode,
-        memory_paused=row.memory_paused,
-        gemini_key_configured=bool(key_info.api_key),
-        gemini_key_hint=key_info.hint,
-        gemini_key_source=key_info.source,
-        preferred_model=row.preferred_model,
-    )
+    return _serialize_settings(row, key_info)
+
+
+@router.post("/settings/test-local-llm")
+async def test_local_llm_endpoint(
+    payload: LocalLlmTestRequest,
+    _user: User = Depends(get_current_user),
+):
+    return await check_openai_compatible_health(payload.base_url)
+
+
+@router.get("/settings/modes")
+async def list_echo_modes(_user: User = Depends(get_current_user)):
+    return {
+        "modes": [
+            {
+                "id": spec.id,
+                "label": spec.label,
+                "description": spec.description,
+            }
+            for spec in ECHO_MODES.values()
+        ]
+    }
 
 
 @router.put("/settings/gemini-key")

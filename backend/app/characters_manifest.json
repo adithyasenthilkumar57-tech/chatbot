@@ -1,128 +1,51 @@
 {
-  "version": "1.0.0",
+  "version": "2.0.0",
   "characters": [
     {
-      "slug": "anya-forger",
-      "name": "Anya (Prototype)",
-      "tagline": "Playful, perceptive companion prototype",
-      "description": "Anime-inspired living companion prototype styled after Anya Forger with expressive emerald eyes, pink hair, signature horn hair ornaments, and reactive facial expressions.",
-      "rendererType": "vector-rig",
-      "riveAssetUrl": "/characters/anya-forger.riv",
+      "slug": "echo",
+      "name": "ECHO",
+      "tagline": "Your AI Companion. Always Here.",
+      "description": "Official male anime-inspired living AI companion with dark navy layered hair, expressive violet-blue eyes, oversized black techwear hoodie with glowing electric-blue E emblem, matching LED headphones, silver E pendant, and companion mini-orb.",
+      "rendererType": "three",
+      "riveAssetUrl": "/characters/echo.riv",
       "threeModelUrl": null,
-      "defaultVoice": "Aoede",
-      "defaultPersonality": "playful",
-      "isBuiltin": true,
-      "isPrototypeIp": true,
-      "licensingNotice": "PRIVATE PROTOTYPE ONLY: Anya Forger is referenced solely for private development prototype testing. Obtain official licensing from Spy x Family rights holders before any public or commercial release, or switch to an original ECHO character such as Lumina.",
-      "palette": {
-        "hairPrimary": "#F48FB1",
-        "hairShadow": "#D86C94",
-        "eyeIris": "#2EC492",
-        "eyeHighlight": "#A7F3D0",
-        "accentGlow": "#EC4899",
-        "outfitPrimary": "#1E2238",
-        "outfitTrim": "#FBBF24"
-      },
-      "appearanceSchema": {
-        "outfitTheme": {
-          "type": "select",
-          "label": "Outfit Theme",
-          "options": ["eden-classic", "starlight-navy", "weekend-casual"],
-          "default": "eden-classic"
-        },
-        "hairOrnaments": {
-          "type": "boolean",
-          "label": "Signature Hair Ornaments",
-          "default": true
-        },
-        "auraGlow": {
-          "type": "select",
-          "label": "Ambient Aura",
-          "options": ["pink-starlight", "electric-violet", "none"],
-          "default": "pink-starlight"
-        }
-      }
-    },
-    {
-      "slug": "echo-lumina",
-      "name": "Lumina",
-      "tagline": "Original ECHO AI companion — ready for release",
-      "description": "Original anime-inspired ECHO mascot designed specifically for living desktop companionship with iridescent violet-blue styling, calm expressions, and full IP clearance.",
-      "rendererType": "vector-rig",
-      "riveAssetUrl": "/characters/echo-lumina.riv",
-      "threeModelUrl": null,
-      "defaultVoice": "Kore",
+      "referenceImage": "/characters/echo-reference.jpg",
+      "defaultVoice": "Fenrir",
       "defaultPersonality": "friendly",
       "isBuiltin": true,
       "isPrototypeIp": false,
-      "licensingNotice": "Original ECHO intellectual property. Cleared for personal and commercial distribution.",
+      "licensingNotice": "Official original ECHO intellectual property and visual identity.",
       "palette": {
-        "hairPrimary": "#8B5CF6",
-        "hairShadow": "#5B21B6",
-        "eyeIris": "#38BDF8",
-        "eyeHighlight": "#E0F2FE",
+        "hairPrimary": "#111629",
+        "hairShadow": "#070A14",
+        "eyeIris": "#5B6CFA",
+        "eyeHighlight": "#38BDF8",
         "accentGlow": "#38BDF8",
-        "outfitPrimary": "#13172B",
-        "outfitTrim": "#A78BFA"
+        "outfitPrimary": "#0D101B",
+        "outfitTrim": "#2563EB"
       },
       "appearanceSchema": {
+        "renderMode": {
+          "type": "select",
+          "label": "Character Engine",
+          "options": ["3d", "2d", "artwork"],
+          "default": "3d"
+        },
         "outfitTheme": {
           "type": "select",
-          "label": "Outfit Theme",
-          "options": ["cosmos-jacket", "aurora-knit", "minimal-studio"],
-          "default": "cosmos-jacket"
+          "label": "Hoodie Style",
+          "options": ["cyber-hoodie", "midnight-stealth", "violet-overdrive"],
+          "default": "cyber-hoodie"
         },
         "hairOrnaments": {
           "type": "boolean",
-          "label": "Starlight Halo Clip",
+          "label": "Headphones, Pendant & Cyber Orb",
           "default": true
         },
         "auraGlow": {
           "type": "select",
-          "label": "Ambient Aura",
-          "options": ["electric-violet", "cyan-nebula", "none"],
-          "default": "electric-violet"
-        }
-      }
-    },
-    {
-      "slug": "atlas-pulse",
-      "name": "Atlas",
-      "tagline": "Focused minimalist guardian for technical workflows",
-      "description": "Clean geometric-spirit companion built for distraction-free engineering, research, and high-focus coding sessions.",
-      "rendererType": "vector-rig",
-      "riveAssetUrl": "/characters/atlas-pulse.riv",
-      "threeModelUrl": null,
-      "defaultVoice": "Charon",
-      "defaultPersonality": "technical",
-      "isBuiltin": true,
-      "isPrototypeIp": false,
-      "licensingNotice": "Original ECHO intellectual property.",
-      "palette": {
-        "hairPrimary": "#3B82F6",
-        "hairShadow": "#1D4ED8",
-        "eyeIris": "#60A5FA",
-        "eyeHighlight": "#DBEAFE",
-        "accentGlow": "#60A5FA",
-        "outfitPrimary": "#0F172A",
-        "outfitTrim": "#38BDF8"
-      },
-      "appearanceSchema": {
-        "outfitTheme": {
-          "type": "select",
-          "label": "Shell Finish",
-          "options": ["obsidian-core", "titanium-frost", "nebula-glass"],
-          "default": "obsidian-core"
-        },
-        "hairOrnaments": {
-          "type": "boolean",
-          "label": "Telemetry Ring",
-          "default": true
-        },
-        "auraGlow": {
-          "type": "select",
-          "label": "Ambient Aura",
-          "options": ["electric-blue", "subtle-white", "none"],
+          "label": "Electric Aura",
+          "options": ["electric-blue", "violet-pulse", "none"],
           "default": "electric-blue"
         }
       }

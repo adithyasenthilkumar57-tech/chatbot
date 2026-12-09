@@ -73,10 +73,13 @@ async def test_health_and_characters():
         chars = await client.get("/api/v1/characters")
         assert chars.status_code == 200
         slugs = {c["slug"] for c in chars.json()}
-        assert {"anya-forger", "echo-lumina", "atlas-pulse"}.issubset(slugs)
-        anya = next(c for c in chars.json() if c["slug"] == "anya-forger")
-        assert anya["is_prototype_ip"] is True
-        assert len(anya["animation_states_json"]) == 11
+        assert "echo" in slugs
+        assert not {"anya-forger", "echo-lumina", "atlas-pulse", "echo-aria-3d"}.intersection(slugs)
+        echo_char = next(c for c in chars.json() if c["slug"] == "echo")
+        assert echo_char["is_prototype_ip"] is False
+        assert echo_char["renderer_type"] == "three"
+        assert echo_char["default_voice"] == "Fenrir"
+        assert len(echo_char["animation_states_json"]) >= 11
 
 
 @pytest.mark.asyncio
@@ -344,20 +347,20 @@ async def test_files_isolation_character_studio_tts_and_export():
         dl_b = await client.get(f"/api/v1/files/{att_id}/download", headers=headers_b)
         assert dl_b.status_code == 404
 
-        # 2. Character switching & customization
+        # 2. Official male ECHO customization
         chars = (await client.get("/api/v1/characters")).json()
-        lumina = next(c for c in chars if c["slug"] == "echo-lumina")
-        act = await client.post(f"/api/v1/characters/{lumina['id']}/activate", headers=headers_a)
+        echo_char = next(c for c in chars if c["slug"] == "echo")
+        act = await client.post(f"/api/v1/characters/{echo_char['id']}/activate", headers=headers_a)
         assert act.status_code == 200
         assert act.json()["is_active"] is True
 
         upd = await client.patch(
             "/api/v1/characters/preferences",
-            json={"custom_name": "Nova", "personality_preset": "technical", "speaking_speed": 1.15},
+            json={"custom_name": "ECHO", "personality_preset": "technical", "speaking_speed": 1.15},
             headers=headers_a,
         )
         assert upd.status_code == 200
-        assert upd.json()["custom_name"] == "Nova"
+        assert upd.json()["custom_name"] == "ECHO"
         assert upd.json()["personality_preset"] == "technical"
 
         # 3. Voice TTS graceful fallback when Gemini key missing
@@ -378,3 +381,258 @@ async def test_files_isolation_character_studio_tts_and_export():
         assert del_acc.status_code == 200
         me_after = await client.get("/api/v1/auth/me", headers=headers_a)
         assert me_after.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_system_telemetry_and_permission_tiers():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        token = await _register_user(client, "sysuser@example.com", "sysuser")
+        headers = {"Authorization": f"Bearer {token}"}
+
+        tel = await client.get("/api/v1/system/telemetry", headers=headers)
+        assert tel.status_code == 200
+        body = tel.json()
+        assert body["telemetry"]["memory"]["total_gb"] > 0
+        assert "antigravity" in body["allowlisted_apps"]
+
+        wins = await client.get("/api/v1/system/windows", headers=headers)
+        assert wins.status_code == 200
+        assert isinstance(wins.json()["windows"], list)
+
+        # Observe mode blocks brightness/volume mutations
+        blocked_bright = await client.post(
+            "/api/v1/system/brightness",
+            json={"percent": 65},
+            headers=headers,
+        )
+        assert blocked_bright.status_code == 200
+        assert blocked_bright.json()["status"] == "blocked"
+
+        # Without app_launch scope or execute mode -> blocked cleanly
+        await client.patch("/api/v1/settings", json={"operation_mode": "assist"}, headers=headers)
+        blocked_vol = await client.post(
+            "/api/v1/system/volume",
+            json={"action": "up", "steps": 2},
+            headers=headers,
+        )
+        assert blocked_vol.status_code == 200
+        assert blocked_vol.json()["status"] == "blocked"
+
+        # Enable execute mode + explicit app_launch permission -> pauses at ActionApproval
+        await client.patch(
+            "/api/v1/permissions",
+            json={"scope": "app_launch", "granted": True},
+            headers=headers,
+        )
+        await client.patch("/api/v1/settings", json={"operation_mode": "execute"}, headers=headers)
+        queued_vol = await client.post(
+            "/api/v1/system/volume",
+            json={"action": "up", "steps": 2},
+            headers=headers,
+        )
+        assert queued_vol.status_code == 200
+        assert queued_vol.json()["status"] == "awaiting_approval"
+
+
+@pytest.mark.asyncio
+async def test_autonomous_agent_planner_and_emergency_stop():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        token = await _register_user(client, "agentuser@example.com", "agentuser")
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # Observe mode executes safe read-only telemetry steps automatically
+        run_res = await client.post(
+            "/api/v1/agent/runs",
+            json={
+                "goal": "Check CPU usage and list active projects",
+                "mode": "auto",
+                "auto_execute": True,
+            },
+            headers=headers,
+        )
+        assert run_res.status_code == 201
+        run_data = run_res.json()["run"]
+        assert len(run_data["steps"]) >= 1
+        assert run_data["status"] == "completed"
+
+        # Switch to assist & create an unexecuted run, then trigger Emergency Stop
+        await client.patch("/api/v1/settings", json={"operation_mode": "execute"}, headers=headers)
+        pending_res = await client.post(
+            "/api/v1/agent/runs",
+            json={
+                "goal": "Open Antigravity workspace",
+                "mode": "developer",
+                "auto_execute": False,
+            },
+            headers=headers,
+        )
+        assert pending_res.status_code == 201
+
+        stop_res = await client.post("/api/v1/agent/emergency-stop", headers=headers)
+        assert stop_res.status_code == 200
+        assert stop_res.json()["stopped"] is True
+        assert stop_res.json()["cancelled_runs"] >= 1
+        assert stop_res.json()["operation_mode_reset_to"] == "observe"
+
+        settings_after = (await client.get("/api/v1/settings", headers=headers)).json()
+        assert settings_after["operation_mode"] == "observe"
+
+
+@pytest.mark.asyncio
+async def test_knowledge_rag_finetuning_and_modular_ai_providers():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        token = await _register_user(client, "raguser@example.com", "raguser")
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # 1. Ingest Q&A CSV dataset & uploaded Markdown doc
+        csv_res = await client.post(
+            "/api/v1/knowledge/text",
+            json={
+                "name": "Echo FAQ",
+                "source_type": "csv",
+                "category": "dataset",
+                "content": "question,answer\nWhat powers ECHO's brain?,Modular Gemini and OpenAI-compatible local LLM providers.",
+            },
+            headers=headers,
+        )
+        assert csv_res.status_code == 201
+
+        up_res = await client.post(
+            "/api/v1/knowledge/upload",
+            files={"file": ("arch.md", b"# ECHO Architecture\nThree systems: Brain, Body, Hands.", "text/markdown")},
+            headers=headers,
+        )
+        assert up_res.status_code == 201
+
+        # 2. Search RAG index
+        search = await client.get(
+            "/api/v1/knowledge/search?q=Brain+Body+Hands",
+            headers=headers,
+        )
+        assert search.status_code == 200
+        assert len(search.json()["results"]) >= 1
+
+        # 3. Export JSONL fine-tuning dataset
+        jsonl = await client.get("/api/v1/knowledge/export-finetuning", headers=headers)
+        assert jsonl.status_code == 200
+        assert '"messages":' in jsonl.text
+
+        # 4. Google OAuth status & 7 Operational Modes
+        oauth = await client.get("/api/v1/knowledge/google-oauth/status", headers=headers)
+        assert oauth.status_code == 200
+        assert oauth.json()["public_sheet_csv_supported"] is True
+
+        modes = await client.get("/api/v1/settings/modes", headers=headers)
+        assert modes.status_code == 200
+        assert len(modes.json()["modes"]) == 7
+
+        # 5. Modular Local LLM provider streaming
+        await client.patch(
+            "/api/v1/settings",
+            json={
+                "ai_provider": "local_llm",
+                "local_llm_base_url": "http://127.0.0.1:11434/v1",
+                "local_llm_model": "llama3.1",
+                "echo_mode": "developer",
+                "camera_privacy_locked": True,
+            },
+            headers=headers,
+        )
+
+        conv_id = (
+            await client.post(
+                "/api/v1/conversations",
+                json={"title": "Local LLM test", "surface": "workspace"},
+                headers=headers,
+            )
+        ).json()["id"]
+
+        async def fake_local_stream(**_kwargs):
+            yield "Local modular LLM "
+            yield "verified!"
+
+        with patch(
+            "app.ai.conversation_manager.stream_openai_compatible",
+            side_effect=fake_local_stream,
+        ):
+            stream_res = await client.post(
+                f"/api/v1/conversations/{conv_id}/stream",
+                json={"content": "Summarize ECHO modular AI"},
+                headers=headers,
+            )
+        assert stream_res.status_code == 200
+        assert "Local modular LLM " in stream_res.text
+        assert "verified!" in stream_res.text
+
+
+@pytest.mark.asyncio
+async def test_production_auth_session_cookies_and_postgres_url_normalization():
+    from app.core.config import Settings
+
+    pg_settings = Settings(
+        database_url="postgres://user:pass@ep-cool-db.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
+    )
+    assert pg_settings.normalized_database_url == (
+        "postgresql+asyncpg://user:pass@ep-cool-db.us-east-2.aws.neon.tech/neondb"
+    )
+    assert pg_settings.database_connect_args == {"ssl": "require"}
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://echo.example.com") as client:
+        # Unauthenticated session returns authenticated=False; protected /me rejects with 401
+        sess0 = await client.get("/api/v1/auth/session")
+        assert sess0.status_code == 200
+        assert sess0.json()["authenticated"] is False
+
+        me0 = await client.get("/api/v1/auth/me")
+        assert me0.status_code == 401
+
+        # Registration succeeds & sets cookie + Bearer token
+        reg = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "prodauth@example.com",
+                "username": "prodauth",
+                "password": "StrongPassword!123",
+                "display_name": "Prod User",
+            },
+        )
+        assert reg.status_code == 201
+        assert "echo_token" in reg.cookies
+
+        # Duplicate registration returns 409 Conflict (never 500)
+        dup = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "prodauth@example.com",
+                "username": "prodauth",
+                "password": "StrongPassword!123",
+            },
+        )
+        assert dup.status_code == 409
+
+        # Invalid password returns 401
+        bad_login = await client.post(
+            "/api/v1/auth/login",
+            json={"email_or_username": "prodauth", "password": "WrongPassword"},
+        )
+        assert bad_login.status_code == 401
+
+        # Cookie session persists without explicit Bearer header
+        sess1 = await client.get("/api/v1/auth/session")
+        assert sess1.status_code == 200
+        assert sess1.json()["authenticated"] is True
+        assert sess1.json()["user"]["username"] == "prodauth"
+
+        # Logout clears session & cookie
+        await client.post("/api/v1/auth/logout")
+        me_after_logout = await client.get("/api/v1/auth/me")
+        assert me_after_logout.status_code == 401
+
+        # Login restores session again
+        good_login = await client.post(
+            "/api/v1/auth/login",
+            json={"email_or_username": "prodauth@example.com", "password": "StrongPassword!123"},
+        )
+        assert good_login.status_code == 200
+        me_restored = await client.get("/api/v1/auth/me")
+        assert me_restored.status_code == 200

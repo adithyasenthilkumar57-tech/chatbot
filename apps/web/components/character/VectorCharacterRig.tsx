@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import { AnimationState } from "@/services/api";
 
 export interface VectorRigProps {
-  slug: string;
+  slug?: string;
   state: AnimationState;
   speakingAmplitude: number;
   intensity: "calm" | "balanced" | "expressive";
@@ -19,8 +19,15 @@ const INTENSITY_SCALE = {
   expressive: 1.35,
 };
 
+/**
+ * Interactive 2D Animated Male ECHO Companion Rig:
+ * Faithfully reflects ECHO's official character sheet:
+ * - Layered black/midnight-navy tousled hair with violet-blue sheen
+ * - Expressive violet-blue eyes with animated brows across all 17+ expressions
+ * - Black futuristic hoodie with electric-blue stripes & illuminated 'E' mark
+ * - Neck headphones with 'E' earcups, silver chain with 'E' pendant & Mini-Orb bot
+ */
 export function VectorCharacterRig({
-  slug,
   state,
   speakingAmplitude,
   intensity,
@@ -31,23 +38,26 @@ export function VectorCharacterRig({
   const [gaze, setGaze] = useState({ x: 0, y: 0 });
   const scale = INTENSITY_SCALE[intensity] ?? 1.0;
 
-  // Natural involuntary blinking every 3.4 - 6.2s (paused when sleeping)
+  const isSleeping = state === "SLEEPING" || state === "SLEEP" || state === "SLEEPY";
+  const isHappy = state === "HAPPY" || state === "EXCITED" || state === "LAUGHING";
+  const isWorking = state === "WORKING" || state === "EXECUTING" || state === "FOCUSED";
+  const isSerious = state === "SERIOUS" || state === "FOCUSED" || state === "ERROR";
+
   useEffect(() => {
-    if (state === "SLEEPING") return;
+    if (isSleeping) return;
     let timeoutId: ReturnType<typeof setTimeout>;
     const scheduleBlink = () => {
-      const delay = 3200 + Math.random() * 2800;
+      const delay = 3000 + Math.random() * 2800;
       timeoutId = setTimeout(() => {
         setIsBlinking(true);
-        setTimeout(() => setIsBlinking(false), 140);
+        setTimeout(() => setIsBlinking(false), 135);
         scheduleBlink();
       }, delay);
     };
     scheduleBlink();
     return () => clearTimeout(timeoutId);
-  }, [state]);
+  }, [isSleeping]);
 
-  // Subtle pointer gaze tracking across viewport
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       const nx = (e.clientX / window.innerWidth - 0.5) * 2;
@@ -61,504 +71,389 @@ export function VectorCharacterRig({
     return () => window.removeEventListener("mousemove", onMove);
   }, []);
 
-  if (slug === "atlas-pulse") {
-    return (
-      <AtlasSpiritRig
-        state={state}
-        speakingAmplitude={speakingAmplitude}
-        scale={scale}
-        isBlinking={isBlinking}
-        gaze={gaze}
-        appearanceConfig={appearanceConfig}
-        size={size}
-      />
-    );
-  }
+  const showGear = appearanceConfig.hairOrnaments !== false;
+  const outfitTheme = String(appearanceConfig.outfitTheme || "cyber-hoodie");
+  const auraGlow = String(appearanceConfig.auraGlow || "electric-blue");
 
-  const isLumina = slug === "echo-lumina";
-  const showOrnaments = appearanceConfig.hairOrnaments !== false;
-  const outfitTheme = String(appearanceConfig.outfitTheme || "eden-classic");
-  const auraGlow = String(appearanceConfig.auraGlow || (isLumina ? "electric-violet" : "pink-starlight"));
-
-  // Palette per character (Anya Forger prototype vs Lumina Original)
-  const hairMain = isLumina ? "#8B5CF6" : "#F48FB1";
-  const hairShadow = isLumina ? "#6D28D9" : "#D86C94";
-  const hairHighlight = isLumina ? "#C4B5FD" : "#FBCFE8";
-  const eyeColor = isLumina ? "#38BDF8" : "#24B485";
-  const eyeDeep = isLumina ? "#0369A1" : "#0F6B4E";
-  const eyeHighlight = isLumina ? "#E0F2FE" : "#A7F3D0";
-  const outfitColor =
-    outfitTheme === "weekend-casual" || outfitTheme === "aurora-knit"
-      ? "#2A2447"
-      : outfitTheme === "starlight-navy" || outfitTheme === "minimal-studio"
-      ? "#17203B"
-      : "#161B33";
-  const outfitTrim = isLumina ? "#38BDF8" : "#F59E0B";
-
+  const hoodieMain =
+    outfitTheme === "midnight-stealth"
+      ? "#070910"
+      : outfitTheme === "violet-overdrive"
+      ? "#14112B"
+      : "#0B0E17";
+  const electricBlue = auraGlow === "violet-pulse" ? "#818CF8" : "#38BDF8";
+  const cyberAccent = auraGlow === "violet-pulse" ? "#A855F7" : "#2563EB";
   const auraColor =
     auraGlow === "none"
       ? "transparent"
-      : auraGlow === "electric-violet"
-      ? "rgba(139, 92, 246, 0.35)"
-      : auraGlow === "cyan-nebula"
-      ? "rgba(56, 189, 248, 0.35)"
-      : "rgba(236, 72, 153, 0.35)";
+      : auraGlow === "violet-pulse"
+      ? "rgba(139, 92, 246, 0.34)"
+      : "rgba(56, 189, 248, 0.32)";
 
-  // State-driven posture & facial choreography
   const headRotate =
     state === "LISTENING"
-      ? 4.5 * scale
-      : state === "CONFUSED"
-      ? -7 * scale
-      : state === "HAPPY"
-      ? 2.5 * scale
+      ? 3.8 * scale
+      : state === "CONFUSED" || state === "CURIOUS"
+      ? -6.5 * scale
       : state === "THINKING"
-      ? -3.5 * scale
+      ? 4.2 * scale
+      : isHappy
+      ? 2.2 * scale
       : 0;
 
-  const headY =
-    state === "HAPPY"
-      ? [0, -6 * scale, 0]
-      : state === "SLEEPING"
-      ? [2, 5, 2]
-      : state === "SPEAKING"
-      ? [0, -2.2 * scale, 0]
-      : [0, -3 * scale, 0];
+  const headY = isHappy
+    ? [0, -5.5 * scale, 0]
+    : isSleeping
+    ? [2, 4.5, 2]
+    : state === "SPEAKING"
+    ? [0, -2.0 * scale, 0]
+    : [0, -2.8 * scale, 0];
 
   const eyeOffsetX =
-    state === "THINKING"
-      ? 3.8
-      : state === "SLEEPING"
-      ? 0
-      : gaze.x * 2.8 * scale;
+    state === "THINKING" ? 3.2 : isSleeping ? 0 : gaze.x * 2.5 * scale;
   const eyeOffsetY =
-    state === "THINKING"
-      ? -3.2
-      : state === "SLEEPING"
-      ? 0
-      : gaze.y * 2.0 * scale;
+    state === "THINKING" ? -2.4 : isSleeping ? 0 : gaze.y * 1.8 * scale;
 
   const mouthOpen =
     state === "SPEAKING"
-      ? Math.max(0.15, Math.min(1, speakingAmplitude))
+      ? Math.max(0.18, Math.min(1, speakingAmplitude))
+      : state === "LAUGHING"
+      ? 0.68
       : state === "SURPRISED"
-      ? 0.58
+      ? 0.56
       : 0;
 
   return (
     <div
       className="relative flex items-center justify-center select-none"
       style={{ width: size, height: size }}
-      aria-label={`Animated character ${isLumina ? "Lumina" : "Anya"} in ${state} state`}
+      aria-label={`Animated male ECHO character in ${state} state`}
     >
-      {/* Ambient Aura */}
+      {/* Electric-blue Ambient Aura */}
       <motion.div
         className="absolute inset-4 rounded-full blur-2xl pointer-events-none"
         animate={{
-          scale: state === "SPEAKING" ? [1, 1.08, 1] : state === "LISTENING" ? [1, 1.12, 1] : [0.96, 1.02, 0.96],
-          opacity: auraGlow === "none" ? 0 : state === "SLEEPING" ? 0.28 : 0.75,
+          scale:
+            state === "SPEAKING"
+              ? [1, 1.08, 1]
+              : state === "LISTENING"
+              ? [1, 1.12, 1]
+              : [0.96, 1.02, 0.96],
+          opacity: auraGlow === "none" ? 0 : isSleeping ? 0.25 : 0.78,
         }}
         transition={{ duration: state === "LISTENING" ? 1.4 : 3.2, repeat: Infinity, ease: "easeInOut" }}
         style={{ background: `radial-gradient(circle, ${auraColor}, transparent 72%)` }}
       />
 
-      {/* Listening / Notification / Working Pulse Ring */}
-      {(state === "LISTENING" || state === "NOTIFICATION" || state === "WORKING") && (
+      {/* State Telemetry Ring */}
+      {(state === "LISTENING" || state === "NOTIFICATION" || isWorking) && (
         <motion.div
           className="absolute inset-2 rounded-full border pointer-events-none"
           style={{
             borderColor:
               state === "LISTENING"
-                ? "rgba(56, 189, 248, 0.55)"
+                ? "rgba(56, 189, 248, 0.6)"
                 : state === "NOTIFICATION"
-                ? "rgba(236, 72, 153, 0.65)"
-                : "rgba(139, 92, 246, 0.55)",
+                ? "rgba(139, 92, 246, 0.65)"
+                : "rgba(37, 99, 235, 0.6)",
           }}
-          animate={{ scale: [0.94, 1.05, 0.94], opacity: [0.4, 0.9, 0.4] }}
+          animate={{ scale: [0.94, 1.05, 0.94], opacity: [0.4, 0.92, 0.4] }}
           transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
         />
       )}
 
       <motion.svg
         viewBox="0 0 240 240"
-        className="relative z-10 h-full w-full drop-shadow-[0_12px_28px_rgba(7,9,20,0.45)]"
-        animate={{
-          y: headY,
-          rotate: headRotate,
-        }}
+        className="relative z-10 h-full w-full drop-shadow-[0_14px_30px_rgba(6,10,24,0.6)]"
+        animate={{ y: headY, rotate: headRotate }}
         transition={{
-          y: { duration: state === "HAPPY" ? 0.9 : 3.2, repeat: Infinity, ease: "easeInOut" },
+          y: { duration: isHappy ? 0.9 : 3.2, repeat: Infinity, ease: "easeInOut" },
           rotate: { type: "spring", stiffness: 140, damping: 16 },
         }}
       >
         <defs>
-          <linearGradient id={`hair-${slug}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={hairHighlight} />
-            <stop offset="45%" stopColor={hairMain} />
-            <stop offset="100%" stopColor={hairShadow} />
+          <linearGradient id="echo-hair-grad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#1E2547" />
+            <stop offset="48%" stopColor="#0F1426" />
+            <stop offset="100%" stopColor="#070912" />
           </linearGradient>
-          <linearGradient id={`skin-${slug}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#FFF3EC" />
-            <stop offset="100%" stopColor="#FCE0D2" />
+          <linearGradient id="echo-skin-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#FFF1E8" />
+            <stop offset="100%" stopColor="#F8D8C6" />
           </linearGradient>
-          <linearGradient id={`eye-${slug}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={eyeDeep} />
-            <stop offset="60%" stopColor={eyeColor} />
-            <stop offset="100%" stopColor={eyeHighlight} />
+          <linearGradient id="echo-eye-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#1E1B4B" />
+            <stop offset="45%" stopColor="#4F46E5" />
+            <stop offset="85%" stopColor="#6366F1" />
+            <stop offset="100%" stopColor="#38BDF8" />
           </linearGradient>
+          <filter id="echo-glow" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="2.2" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
         </defs>
 
-        {/* Back Hair Silhouette */}
-        <path
-          d="M52 108 C44 148, 48 182, 68 192 C88 198, 152 198, 172 192 C192 182, 196 148, 188 108 C184 58, 158 34, 120 34 C82 34, 56 58, 52 108 Z"
-          fill={hairShadow}
-        />
-
-        {/* Shoulders & Collar / Outfit */}
-        <path
-          d="M66 218 C69 184, 90 172, 120 172 C150 172, 171 184, 174 218 Z"
-          fill={outfitColor}
-        />
-        {/* Crisp White Collar & Accent Ribbon */}
-        <path d="M97 173 L120 194 L143 173 L134 168 L120 182 L106 168 Z" fill="#F8FAFC" />
-        <path d="M114 188 L120 196 L126 188 L124 205 L120 201 L116 205 Z" fill={outfitTrim} />
-        <path
-          d="M78 186 Q120 175 162 186"
-          fill="none"
-          stroke={outfitTrim}
-          strokeWidth="2.5"
-          strokeLinecap="round"
-        />
-
-        {/* Neck */}
-        <rect x="108" y="152" width="24" height="24" rx="10" fill="#F7D5C4" />
-
-        {/* Ears */}
-        <ellipse cx="64" cy="119" rx="8" ry="12" fill="#FCE0D2" />
-        <ellipse cx="176" cy="119" rx="8" ry="12" fill="#FCE0D2" />
-
-        {/* Anime Face Contour */}
-        <path
-          d="M67 98 C67 66, 90 48, 120 48 C150 48, 173 66, 173 98 C173 136, 150 163, 120 165 C90 163, 67 136, 67 98 Z"
-          fill={`url(#skin-${slug})`}
-        />
-
-        {/* Soft Cheek Blush */}
-        <ellipse
-          cx="84"
-          cy="128"
-          rx="11"
-          ry="5.5"
-          fill="#FB7185"
-          opacity={state === "HAPPY" || state === "SURPRISED" ? 0.42 : 0.22}
-        />
-        <ellipse
-          cx="156"
-          cy="128"
-          rx="11"
-          ry="5.5"
-          fill="#FB7185"
-          opacity={state === "HAPPY" || state === "SURPRISED" ? 0.42 : 0.22}
-        />
-
-        {/* Eyes */}
-        {state === "HAPPY" ? (
-          <g stroke="#1E1B4B" strokeWidth="3.8" strokeLinecap="round" fill="none">
-            <path d="M80 112 Q93 99 106 112" />
-            <path d="M134 112 Q147 99 160 112" />
-          </g>
-        ) : state === "SLEEPING" || isBlinking ? (
-          <g stroke="#1E1B4B" strokeWidth="3.2" strokeLinecap="round" fill="none">
-            <path d="M80 112 Q93 118 106 112" />
-            <path d="M134 112 Q147 118 160 112" />
-          </g>
-        ) : (
-          <g>
-            {/* Left Eye */}
-            <ellipse cx="93" cy="111" rx="14.5" ry="16.5" fill="#FFFFFF" />
-            <g transform={`translate(${eyeOffsetX}, ${eyeOffsetY})`}>
-              <ellipse cx="93" cy="112" rx="10.8" ry="13.5" fill={`url(#eye-${slug})`} />
-              <ellipse cx="93" cy="112" rx="5.2" ry="6.8" fill="#0F172A" opacity="0.88" />
-              <circle cx="88.5" cy="105.5" r="3.8" fill="#FFFFFF" />
-              <circle cx="97.5" cy="117.5" r="1.9" fill="#FFFFFF" opacity="0.9" />
-            </g>
-            <path
-              d="M77 104 Q93 91 108 103"
-              fill="none"
-              stroke="#1E1B4B"
-              strokeWidth="4"
-              strokeLinecap="round"
-            />
-
-            {/* Right Eye */}
-            <ellipse cx="147" cy="111" rx="14.5" ry="16.5" fill="#FFFFFF" />
-            <g transform={`translate(${eyeOffsetX}, ${eyeOffsetY})`}>
-              <ellipse cx="147" cy="112" rx="10.8" ry="13.5" fill={`url(#eye-${slug})`} />
-              <ellipse cx="147" cy="112" rx="5.2" ry="6.8" fill="#0F172A" opacity="0.88" />
-              <circle cx="142.5" cy="105.5" r="3.8" fill="#FFFFFF" />
-              <circle cx="151.5" cy="117.5" r="1.9" fill="#FFFFFF" opacity="0.9" />
-            </g>
-            <path
-              d="M132 103 Q147 91 163 104"
-              fill="none"
-              stroke="#1E1B4B"
-              strokeWidth="4"
-              strokeLinecap="round"
-            />
-          </g>
-        )}
-
-        {/* Eyebrows reflecting mood */}
-        <g stroke={hairShadow} strokeWidth="2.8" strokeLinecap="round" fill="none">
-          {state === "SURPRISED" ? (
-            <>
-              <path d="M81 84 Q93 77 104 84" />
-              <path d="M136 84 Q147 77 159 84" />
-            </>
-          ) : state === "CONFUSED" ? (
-            <>
-              <path d="M81 89 Q93 84 104 89" />
-              <path d="M136 85 Q147 80 159 87" />
-            </>
-          ) : state === "ERROR" || state === "WORKING" ? (
-            <>
-              <path d="M81 86 L104 91" />
-              <path d="M159 86 L136 91" />
-            </>
-          ) : (
-            <>
-              <path d="M81 88 Q93 83 104 87" />
-              <path d="M136 87 Q147 83 159 88" />
-            </>
-          )}
-        </g>
-
-        {/* Delicate Nose Dot */}
-        <path d="M119 125 L120.5 127.5" stroke="#D99B82" strokeWidth="2" strokeLinecap="round" />
-
-        {/* Expressive Mouth & Audio Lip-Sync Viseme */}
-        {state === "SPEAKING" || state === "SURPRISED" ? (
-          <g>
-            <ellipse
-              cx="120"
-              cy="141"
-              rx={6.5 + mouthOpen * 3.5}
-              ry={2.8 + mouthOpen * 6.5}
-              fill="#9F1239"
-              stroke="#881337"
-              strokeWidth="1.4"
-            />
-            {mouthOpen > 0.28 && (
-              <ellipse
-                cx="120"
-                cy={143 + mouthOpen * 2.2}
-                rx={4.5}
-                ry={2.2}
-                fill="#FB7185"
-              />
-            )}
-          </g>
-        ) : state === "HAPPY" ? (
-          <path
-            d="M108 137 Q120 149 132 137 Z"
-            fill="#9F1239"
-            stroke="#881337"
-            strokeWidth="1.5"
-          />
-        ) : state === "CONFUSED" ? (
-          <path
-            d="M111 141 Q116 138 120 141 T129 140"
-            fill="none"
-            stroke="#9D5C4E"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-        ) : state === "ERROR" ? (
-          <path
-            d="M112 143 Q120 137 128 143"
-            fill="none"
-            stroke="#9D5C4E"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-        ) : (
-          <path
-            d="M112 139 Q120 145 128 139"
-            fill="none"
-            stroke="#9D5C4E"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-        )}
-
-        {/* Front Hair Bangs & Side Locks */}
-        <path
-          d="M52 106 C50 62, 78 30, 120 30 C162 30, 190 62, 188 106 C185 88, 178 78, 170 96 C166 72, 152 60, 144 82 C138 64, 128 58, 120 84 C112 58, 102 64, 96 82 C88 60, 74 72, 70 96 C62 78, 55 88, 52 106 Z"
-          fill={`url(#hair-${slug})`}
-        />
-        {/* Side Swept Locks Framing Cheeks */}
-        <path
-          d="M54 96 C46 132, 52 162, 69 178 C64 152, 65 126, 70 102 Z"
-          fill={`url(#hair-${slug})`}
-        />
-        <path
-          d="M186 96 C194 132, 188 162, 171 178 C176 152, 175 126, 170 102 Z"
-          fill={`url(#hair-${slug})`}
-        />
-        {/* Hair Gloss Highlight */}
-        <path
-          d="M84 58 Q120 48 156 58"
-          fill="none"
-          stroke={hairHighlight}
-          strokeWidth="3.5"
-          strokeLinecap="round"
-          opacity="0.6"
-        />
-
-        {/* Character Signature Accessories */}
-        {showOrnaments && !isLumina && (
-          <g>
-            {/* Anya-inspired signature twin pointed cone ornaments */}
-            <path d="M72 48 L56 24 L86 38 Z" fill="#18181B" stroke="#FBBF24" strokeWidth="1.8" />
-            <path d="M168 48 L184 24 L154 38 Z" fill="#18181B" stroke="#FBBF24" strokeWidth="1.8" />
-            <circle cx="71" cy="41" r="3" fill="#FBBF24" />
-            <circle cx="169" cy="41" r="3" fill="#FBBF24" />
-          </g>
-        )}
-
-        {showOrnaments && isLumina && (
-          <g>
-            {/* Lumina original starlight halo clip */}
-            <path
-              d="M148 56 L168 46 M158 41 L158 61"
-              stroke="#38BDF8"
-              strokeWidth="3"
-              strokeLinecap="round"
-            />
-            <circle cx="158" cy="51" r="5" fill="#E0F2FE" />
-          </g>
-        )}
-
-        {/* State Micro-Indicators (Thinking sparkles / Sleeping Zzz / Confused ?) */}
-        {state === "THINKING" && (
+        {/* Floating Cat-Eared Cyber Companion Mini-Orb */}
+        {showGear && (isWorking || state === "THINKING" || state === "CURIOUS" || state === "NOTIFICATION" || isHappy) && (
           <motion.g
-            animate={{ opacity: [0.4, 1, 0.4], y: [0, -3, 0] }}
-            transition={{ duration: 1.4, repeat: Infinity }}
+            animate={{ y: [0, -5, 0] }}
+            transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
           >
-            <circle cx="188" cy="64" r="4" fill="#8B5CF6" />
-            <circle cx="199" cy="50" r="6" fill="#38BDF8" />
+            <path d="M180 42 L185 31 L191 40 Z" fill="#1E293B" stroke={electricBlue} strokeWidth="1.2" />
+            <path d="M198 40 L204 31 L209 42 Z" fill="#1E293B" stroke={electricBlue} strokeWidth="1.2" />
+            <circle cx="195" cy="49" r="13" fill="#0F172A" stroke={electricBlue} strokeWidth="1.5" />
+            <rect x="186" y="43" width="18" height="11" rx="5" fill="#020617" />
+            <circle cx="191" cy="48" r="1.7" fill={electricBlue} />
+            <circle cx="199" cy="48" r="1.7" fill={electricBlue} />
+            <path d="M192 52 Q195 54 198 52" stroke={electricBlue} strokeWidth="1.2" fill="none" strokeLinecap="round" />
           </motion.g>
         )}
-        {state === "SLEEPING" && (
+
+        {/* Back & Side Spiky Hair Crown */}
+        <path
+          d="M60 112 C52 90, 56 54, 82 36 C104 22, 138 22, 160 36 C185 52, 188 88, 179 112 L170 132 L70 132 Z"
+          fill="#070912"
+        />
+
+        {/* Oversized Black Futuristic Hoodie & Straps */}
+        <path
+          d="M48 228 C52 178, 80 162, 120 162 C160 162, 188 178, 192 228 Z"
+          fill={hoodieMain}
+        />
+        {/* Hoodie Collar Wing Folds */}
+        <path
+          d="M78 168 L94 148 L120 176 L146 148 L162 168 L145 190 L95 190 Z"
+          fill="#111626"
+          stroke="#1E293B"
+          strokeWidth="1.2"
+        />
+        {/* Electric-Blue Neon Hoodie Trim Stripes */}
+        <path
+          d="M66 196 L84 172 M174 196 L156 172 M72 212 L88 190 M168 212 L152 190"
+          stroke={electricBlue}
+          strokeWidth="2.8"
+          strokeLinecap="round"
+          filter="url(#echo-glow)"
+        />
+        {/* Glowing Blue E Emblem on Chest */}
+        <text
+          x="148"
+          y="214"
+          fill={electricBlue}
+          fontSize="16"
+          fontWeight="800"
+          filter="url(#echo-glow)"
+          fontFamily="monospace"
+        >
+          E
+        </text>
+
+        {/* Neck */}
+        <path d="M107 142 L107 169 Q120 176 133 169 L133 142 Z" fill="#F2CAB4" />
+
+        {/* Headphones Resting Around Neck + Silver E Pendant */}
+        {showGear && (
+          <g>
+            {/* Silver Chain + Illuminated 'E' Pendant */}
+            <path
+              d="M104 166 Q120 198 136 166"
+              fill="none"
+              stroke="#94A3B8"
+              strokeWidth="1.5"
+            />
+            <rect
+              x="114"
+              y="186"
+              width="12"
+              height="16"
+              rx="3"
+              fill="#090D18"
+              stroke={electricBlue}
+              strokeWidth="1.4"
+              filter="url(#echo-glow)"
+            />
+            <text x="116.8" y="198" fill={electricBlue} fontSize="10" fontWeight="800">
+              E
+            </text>
+
+            {/* Futuristic Earcups on Collar */}
+            <rect x="78" y="158" width="18" height="26" rx="8" fill="#111827" stroke="#334155" strokeWidth="1.5" />
+            <circle cx="87" cy="171" r="6" fill="none" stroke={electricBlue} strokeWidth="1.8" filter="url(#echo-glow)" />
+            <rect x="144" y="158" width="18" height="26" rx="8" fill="#111827" stroke="#334155" strokeWidth="1.5" />
+            <circle cx="153" cy="171" r="6" fill="none" stroke={electricBlue} strokeWidth="1.8" filter="url(#echo-glow)" />
+          </g>
+        )}
+
+        {/* Ears */}
+        <path d="M68 106 Q62 114 67 125 L73 122 Z" fill="#F6D1BC" />
+        <path d="M172 106 Q178 114 173 125 L167 122 Z" fill="#F6D1BC" />
+
+        {/* Male Anime Face & Defined Jawline */}
+        <path
+          d="M71 92 C71 63, 92 48, 120 48 C148 48, 169 63, 169 92 C169 124, 154 146, 120 154 C86 146, 71 124, 71 92 Z"
+          fill="url(#echo-skin-grad)"
+        />
+        {/* Clean Anime Nose Bridge Shading */}
+        <path d="M120 112 L118 122 L122 123" stroke="#DDA88E" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+
+        {/* Expressive Violet-Blue Anime Eyes */}
+        {isHappy ? (
+          <g stroke="#1E1B4B" strokeWidth="3.4" strokeLinecap="round" fill="none">
+            <path d="M84 108 Q96 97 107 108" />
+            <path d="M133 108 Q144 97 156 108" />
+          </g>
+        ) : isSleeping || isBlinking ? (
+          <g stroke="#0F172A" strokeWidth="3" strokeLinecap="round" fill="none">
+            <path d="M84 109 Q95 114 107 109" />
+            <path d="M133 109 Q145 114 156 109" />
+          </g>
+        ) : (
+          <g>
+            {[84, 134].map((xBase, idx) => (
+              <g key={xBase}>
+                {/* Sharp Male Eye Contour */}
+                <path
+                  d={`M${xBase} 105 Q${xBase + 11} ${state === "SURPRISED" ? 93 : 97} ${xBase + 22} 105 Q${xBase + 11} 116 ${xBase} 105 Z`}
+                  fill="#FFFFFF"
+                />
+                {/* Iris */}
+                <ellipse
+                  cx={xBase + 11 + eyeOffsetX * 0.55}
+                  cy={106 + eyeOffsetY * 0.45}
+                  rx={state === "SURPRISED" ? 5.6 : 7.0}
+                  ry={state === "SURPRISED" ? 6.2 : 7.6}
+                  fill="url(#echo-eye-grad)"
+                />
+                {/* Pupil */}
+                <circle
+                  cx={xBase + 11 + eyeOffsetX * 0.72}
+                  cy={106 + eyeOffsetY * 0.62}
+                  r="3.2"
+                  fill="#090D1D"
+                />
+                {/* Crisp Anime Catchlights */}
+                <circle
+                  cx={xBase + 8.5 + eyeOffsetX * 0.4}
+                  cy={102.5 + eyeOffsetY * 0.4}
+                  r="2.0"
+                  fill="#FFFFFF"
+                />
+                <circle
+                  cx={xBase + 14 + eyeOffsetX * 0.4}
+                  cy={109.5 + eyeOffsetY * 0.4}
+                  r="1.1"
+                  fill={electricBlue}
+                />
+                {/* Upper Dark Eyelash Line */}
+                <path
+                  d={`M${xBase - 2} 103 Q${xBase + 11} ${state === "SURPRISED" ? 91 : 95} ${xBase + 24} 103`}
+                  stroke="#090D1A"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+                {/* Brows responding to Serene / Serious / Sad / Curious */}
+                <path
+                  d={
+                    idx === 0
+                      ? isSerious
+                        ? "M81 91 L107 96"
+                        : state === "SAD" || state === "CONFUSED"
+                        ? "M81 96 L106 89"
+                        : "M81 92 Q95 88 107 92"
+                      : isSerious
+                      ? "M133 96 L159 91"
+                      : state === "SAD" || state === "CONFUSED"
+                      ? "M134 89 L159 96"
+                      : "M133 92 Q145 88 159 92"
+                  }
+                  stroke="#0F172A"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+              </g>
+            ))}
+          </g>
+        )}
+
+        {/* Mouth & Lip Sync */}
+        {mouthOpen > 0.05 ? (
+          <ellipse
+            cx="120"
+            cy="135"
+            rx={6.5 + mouthOpen * 3.5}
+            ry={2.2 + mouthOpen * 6.5}
+            fill="#881337"
+            stroke="#4C0519"
+            strokeWidth="1.2"
+          />
+        ) : isHappy ? (
+          <path d="M110 132 Q120 140 130 132" fill="none" stroke="#9F3B4D" strokeWidth="2.2" strokeLinecap="round" />
+        ) : state === "SAD" ? (
+          <path d="M112 137 Q120 132 128 137" fill="none" stroke="#884B55" strokeWidth="2" strokeLinecap="round" />
+        ) : isSerious || state === "CONFUSED" ? (
+          <line x1="112" y1="135" x2="127" y2="134" stroke="#884B55" strokeWidth="2" strokeLinecap="round" />
+        ) : (
+          <path d="M111 134 Q120 138 129 133" fill="none" stroke="#9F4E5B" strokeWidth="2" strokeLinecap="round" />
+        )}
+
+        {/* Iconic Tousled Dark Navy Layered Anime Hair Fringe & Spikes */}
+        <path
+          d="M57 96 C54 62, 76 32, 120 30 C164 32, 186 62, 183 96 C177 78, 168 65, 158 58 L151 89 L142 63 L127 98 L120 69 L106 100 L97 65 L82 91 L76 62 C69 72, 62 84, 57 96 Z"
+          fill="url(#echo-hair-grad)"
+        />
+        {/* Sweeping Side Hair Locks Framing Face */}
+        <path d="M62 82 C57 104, 62 128, 72 142 C69 124, 71 102, 75 88 Z" fill="#0B0F1D" />
+        <path d="M178 82 C183 104, 178 128, 168 142 C171 124, 169 102, 165 88 Z" fill="#0B0F1D" />
+        {/* Messy Top Ahoge / Crown Tuft with Blue-Violet Rim Sheen */}
+        <path
+          d="M95 36 Q104 20 118 28 Q132 16 144 33"
+          fill="none"
+          stroke={cyberAccent}
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          opacity="0.7"
+        />
+
+        {/* Expression Annotations */}
+        {state === "CURIOUS" || state === "CONFUSED" ? (
           <motion.text
             x="176"
-            y="64"
+            y="62"
+            fill={electricBlue}
+            fontSize="20"
+            fontWeight="800"
+            animate={{ rotate: [-6, 8, -6] }}
+            transition={{ duration: 1.6, repeat: Infinity }}
+          >
+            ?
+          </motion.text>
+        ) : null}
+        {state === "SURPRISED" && (
+          <text x="178" y="64" fill={electricBlue} fontSize="22" fontWeight="800">
+            !
+          </text>
+        )}
+        {isSleeping && (
+          <motion.text
+            x="174"
+            y="62"
             fill="#94A3B8"
-            fontSize="16"
+            fontSize="15"
             fontWeight="700"
-            animate={{ y: [64, 52, 64], opacity: [0.3, 0.9, 0.3] }}
-            transition={{ duration: 2.6, repeat: Infinity }}
+            animate={{ y: [62, 50, 62], opacity: [0.35, 0.9, 0.35] }}
+            transition={{ duration: 2.5, repeat: Infinity }}
           >
             zZz
           </motion.text>
         )}
-        {state === "CONFUSED" && (
-          <motion.text
-            x="182"
-            y="64"
-            fill="#F59E0B"
-            fontSize="22"
-            fontWeight="800"
-            animate={{ rotate: [-6, 8, -6] }}
-            transition={{ duration: 1.4, repeat: Infinity }}
-          >
-            ?
-          </motion.text>
+        {state === "ERROR" && (
+          <circle cx="176" cy="56" r="7" fill="#F43F5E" />
         )}
-        {state === "NOTIFICATION" && (
-          <circle cx="184" cy="48" r="8" fill="#EC4899" stroke="#FFFFFF" strokeWidth="2" />
-        )}
-      </motion.svg>
-    </div>
-  );
-}
-
-function AtlasSpiritRig({
-  state,
-  speakingAmplitude,
-  scale,
-  isBlinking,
-  gaze,
-  appearanceConfig,
-  size,
-}: {
-  state: AnimationState;
-  speakingAmplitude: number;
-  scale: number;
-  isBlinking: boolean;
-  gaze: { x: number; y: number };
-  appearanceConfig: Record<string, unknown>;
-  size: number;
-}) {
-  const showRing = appearanceConfig.hairOrnaments !== false;
-  return (
-    <div
-      className="relative flex items-center justify-center select-none"
-      style={{ width: size, height: size }}
-      aria-label={`Animated character Atlas in ${state} state`}
-    >
-      <motion.svg
-        viewBox="0 0 240 240"
-        className="h-full w-full drop-shadow-[0_14px_30px_rgba(56,189,248,0.3)]"
-        animate={{ y: [0, -5 * scale, 0] }}
-        transition={{ duration: 3.4, repeat: Infinity, ease: "easeInOut" }}
-      >
-        <defs>
-          <radialGradient id="atlas-core" cx="50%" cy="40%" r="60%">
-            <stop offset="0%" stopColor="#1E293B" />
-            <stop offset="100%" stopColor="#090D1A" />
-          </radialGradient>
-        </defs>
-        {showRing && (
-          <motion.ellipse
-            cx="120"
-            cy="120"
-            rx="92"
-            ry="32"
-            fill="none"
-            stroke="#38BDF8"
-            strokeWidth="2.5"
-            opacity="0.55"
-            animate={{ rotate: state === "WORKING" ? [0, 360] : [-12, -8, -12] }}
-            transition={{ duration: state === "WORKING" ? 6 : 4, repeat: Infinity, ease: "linear" }}
-            style={{ transformOrigin: "120px 120px" }}
-          />
-        )}
-        <circle cx="120" cy="120" r="66" fill="url(#atlas-core)" stroke="#38BDF8" strokeWidth="2.5" />
-        {/* Optical Eyes */}
-        {state === "SLEEPING" || isBlinking ? (
-          <g stroke="#60A5FA" strokeWidth="3.5" strokeLinecap="round">
-            <line x1="88" y1="112" x2="106" y2="112" />
-            <line x1="134" y1="112" x2="152" y2="112" />
-          </g>
-        ) : (
-          <g transform={`translate(${gaze.x * 3}, ${gaze.y * 2})`}>
-            <circle cx="97" cy="112" r="9.5" fill="#60A5FA" />
-            <circle cx="143" cy="112" r="9.5" fill="#60A5FA" />
-            <circle cx="94" cy="109" r="3" fill="#FFFFFF" />
-            <circle cx="140" cy="109" r="3" fill="#FFFFFF" />
-          </g>
-        )}
-        {/* Voice Waveform Mouth */}
-        <rect
-          x="96"
-          y={136 - speakingAmplitude * 4}
-          width="48"
-          height={4 + (state === "SPEAKING" ? speakingAmplitude * 14 : 0)}
-          rx="4"
-          fill="#38BDF8"
-          opacity="0.9"
-        />
       </motion.svg>
     </div>
   );

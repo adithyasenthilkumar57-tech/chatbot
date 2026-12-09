@@ -11,11 +11,11 @@ from app.core.config import get_settings
 
 
 AVAILABLE_VOICES = [
-    {"id": "Aoede", "label": "Aoede — Bright & expressive", "recommended_for": "Playful / Anya Prototype"},
-    {"id": "Kore", "label": "Kore — Warm & natural", "recommended_for": "Friendly / Lumina"},
-    {"id": "Charon", "label": "Charon — Calm & grounded", "recommended_for": "Technical / Atlas"},
-    {"id": "Fenrir", "label": "Fenrir — Energetic & crisp", "recommended_for": "Creative Companion"},
-    {"id": "Puck", "label": "Puck — Light & conversational", "recommended_for": "Playful Companion"},
+    {"id": "Fenrir", "label": "Fenrir — Confident & expressive (ECHO Default)", "recommended_for": "Official ECHO Companion"},
+    {"id": "Puck", "label": "Puck — Warm & playful conversationalist", "recommended_for": "Casual / Friendly Companion"},
+    {"id": "Charon", "label": "Charon — Calm, deep & analytical", "recommended_for": "Developer / System Mode"},
+    {"id": "Kore", "label": "Kore — Clear & balanced", "recommended_for": "Study / Research"},
+    {"id": "Aoede", "label": "Aoede — Smooth & articulate", "recommended_for": "Creative Brainstorming"},
 ]
 
 
@@ -24,7 +24,7 @@ async def synthesize_speech(
     *,
     user_id: str,
     text: str,
-    voice_name: str = "Aoede",
+    voice_name: str = "Fenrir",
     speed: float = 1.0,
 ) -> dict:
     """Synthesize speech via Gemini TTS when API key is connected, else return fallback metadata."""

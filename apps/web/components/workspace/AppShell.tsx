@@ -5,14 +5,17 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   AudioLines,
+  BookOpen,
   Brain,
   CheckSquare,
+  Cpu,
   FolderKanban,
   HardDrive,
   Home,
   LogOut,
   MessageSquare,
   Moon,
+  OctagonX,
   Plug,
   Settings,
   Sparkles,
@@ -20,6 +23,8 @@ import {
   UserRound,
 } from "lucide-react";
 import { useEcho } from "@/hooks/EchoProvider";
+import { echoApi } from "@/services/api";
+import { CharacterRenderer } from "@/components/character/CharacterRenderer";
 import { Badge, Button, cn } from "@/components/ui/primitives";
 import { FloatingCompanionWidget } from "@/components/companion/FloatingCompanionWidget";
 import { MiniAssistantPanel } from "@/components/companion/MiniAssistantPanel";
@@ -29,10 +34,12 @@ export const NAV_ITEMS = [
   { href: "/companion", label: "Companion", icon: Sparkles },
   { href: "/chat", label: "Chat", icon: MessageSquare },
   { href: "/voice", label: "Voice", icon: AudioLines },
+  { href: "/computer", label: "Computer Control", icon: Cpu },
   { href: "/tasks", label: "Tasks", icon: CheckSquare },
   { href: "/projects", label: "Projects", icon: FolderKanban },
   { href: "/files", label: "Files", icon: HardDrive },
   { href: "/memory", label: "Memory", icon: Brain },
+  { href: "/knowledge", label: "Knowledge Base", icon: BookOpen },
   { href: "/studio", label: "Character Studio", icon: UserRound },
   { href: "/integrations", label: "Integrations", icon: Plug },
   { href: "/settings", label: "Settings", icon: Settings },
@@ -44,12 +51,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const {
     user,
     loading,
+    characters,
     settings,
     theme,
     toggleTheme,
     logout,
     screenCaptureActive,
     setMiniOpen,
+    refreshAll,
   } = useEcho();
 
   if (pathname === "/floating" || pathname === "/mini") {
@@ -68,8 +77,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <div className="echo-universe-bg flex min-h-screen items-center justify-center">
         <div className="flex flex-col items-center gap-3">
-          <div className="h-10 w-10 animate-spin rounded-full border-2 border-violet-500 border-t-transparent" />
-          <p className="text-sm text-[var(--echo-fg-muted)]">Waking ECHO workspace...</p>
+          <CharacterRenderer state="THINKING" size={130} showStateBadge={false} />
+          <p className="text-sm text-[var(--echo-fg-muted)]">Waking ECHO companion workspace...</p>
         </div>
         <div hidden aria-hidden="true">
           {children}
@@ -82,13 +91,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <div className="echo-universe-bg flex min-h-screen items-center justify-center p-6">
         <div className="echo-glass max-w-md rounded-3xl p-8 text-center space-y-5">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 via-indigo-600 to-sky-500 text-white shadow-lg">
-            <Sparkles className="h-7 w-7" />
+          <div className="mx-auto flex justify-center">
+            <CharacterRenderer
+              character={characters[0] || null}
+              state="HAPPY"
+              size={150}
+              showStateBadge={false}
+            />
           </div>
           <div className="space-y-1.5">
             <h1 className="text-2xl font-semibold tracking-tight">ECHO</h1>
             <p className="text-sm text-[var(--echo-fg-muted)]">
-              Your AI. Always Around. Sign in or create your companion space to continue.
+              Your AI Companion. Always Here. Sign in or create your companion space to continue.
             </p>
           </div>
           <div className="flex flex-col gap-2.5 sm:flex-row sm:justify-center">
@@ -217,6 +231,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 Screen Sharing Active
               </Badge>
             )}
+            <Badge tone="default" className="hidden sm:inline-flex uppercase">
+              {settings?.echo_mode || "auto"} mode
+            </Badge>
+            <Button
+              size="sm"
+              variant="danger"
+              title="Emergency Stop: Cancel autonomous runs & reset to OBSERVE mode"
+              onClick={async () => {
+                await echoApi.triggerEmergencyStop().catch(() => {});
+                await refreshAll();
+              }}
+            >
+              <OctagonX className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Emergency Stop</span>
+            </Button>
             <Button size="sm" variant="secondary" onClick={() => setMiniOpen(true)}>
               <Sparkles className="h-3.5 w-3.5 text-violet-400" />
               Mini Companion

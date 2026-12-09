@@ -130,16 +130,121 @@ def get_gemini_tool_declarations() -> list[types.Tool]:
         ),
         types.FunctionDeclaration(
             name="launch_approved_app",
-            description="Propose launching an allowlisted desktop app (notepad, calculator, browser, explorer, vscode).",
+            description="Launch an allowlisted desktop application (notepad, calculator, browser, explorer, vscode, antigravity, terminal).",
             parameters_json_schema={
                 "type": "object",
                 "properties": {
                     "app_id": {
                         "type": "string",
-                        "enum": ["notepad", "calculator", "browser", "explorer", "vscode"],
-                    }
+                        "enum": [
+                            "notepad",
+                            "calculator",
+                            "browser",
+                            "explorer",
+                            "vscode",
+                            "antigravity",
+                            "terminal",
+                        ],
+                    },
+                    "target_path": {
+                        "type": "string",
+                        "description": "Optional workspace folder or file path to open in the app",
+                    },
                 },
                 "required": ["app_id"],
+            },
+        ),
+        types.FunctionDeclaration(
+            name="get_system_telemetry",
+            description="Inspect live Windows/OS CPU, RAM, storage, battery, network status, and display brightness.",
+            parameters_json_schema={"type": "object", "properties": {}},
+        ),
+        types.FunctionDeclaration(
+            name="list_open_windows",
+            description="List currently visible top-level desktop application windows.",
+            parameters_json_schema={"type": "object", "properties": {}},
+        ),
+        types.FunctionDeclaration(
+            name="control_window",
+            description="Focus, minimize, maximize, or close an open desktop window by title.",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "title_query": {"type": "string", "description": "Substring of the window title"},
+                    "action": {
+                        "type": "string",
+                        "enum": ["focus", "minimize", "maximize", "close"],
+                    },
+                },
+                "required": ["title_query", "action"],
+            },
+        ),
+        types.FunctionDeclaration(
+            name="read_workspace_file",
+            description="Read text from an approved project document or summarize a PDF.",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "filename": {"type": "string", "description": "Relative or approved absolute file path"}
+                },
+                "required": ["filename"],
+            },
+        ),
+        types.FunctionDeclaration(
+            name="create_approved_directory",
+            description="Create a folder inside ECHO's isolated user workspace.",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "dir_path": {"type": "string", "description": "Directory path inside user workspace"}
+                },
+                "required": ["dir_path"],
+            },
+        ),
+        types.FunctionDeclaration(
+            name="move_or_copy_sandbox_file",
+            description="Move or copy a file inside ECHO's isolated user workspace (requires approval).",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "src_path": {"type": "string"},
+                    "dest_path": {"type": "string"},
+                    "copy_only": {"type": "boolean"},
+                },
+                "required": ["src_path", "dest_path"],
+            },
+        ),
+        types.FunctionDeclaration(
+            name="fetch_webpage_text",
+            description="Read extracted clean text from an HTTPS webpage URL.",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "Valid https:// webpage URL"}
+                },
+                "required": ["url"],
+            },
+        ),
+        types.FunctionDeclaration(
+            name="set_system_volume",
+            description="Adjust Windows master speaker volume up, down, or mute (requires approval).",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["up", "down", "mute"]}
+                },
+                "required": ["action"],
+            },
+        ),
+        types.FunctionDeclaration(
+            name="set_display_brightness",
+            description="Set Windows display brightness between 10 and 100 percent (requires approval).",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "percent": {"type": "integer", "minimum": 10, "maximum": 100}
+                },
+                "required": ["percent"],
             },
         ),
     ]

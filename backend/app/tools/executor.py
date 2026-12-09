@@ -1,30 +1,36 @@
-"""Safe, argument-validated allowlisted tool executor with ActionApproval gate."""
+"""Safe, argument-validated allowlisted tool executor with ActionApproval gate and real Windows Hands."""
 
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 import hashlib
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.security import sanitize_untrusted_text
+from app.hands.system_monitor import (
+    adjust_windows_volume,
+    get_system_telemetry,
+    set_windows_brightness,
+)
+from app.hands.windows_control import (
+    ALLOWLISTED_APPS,
+    control_window,
+    create_approved_directory,
+    fetch_webpage_summary_text,
+    launch_application,
+    list_open_windows,
+    move_or_copy_sandbox_file,
+    open_url_in_browser,
+    read_document_or_pdf,
+    search_approved_files,
+)
 from app.memory.service import create_memory, retrieve_relevant_memories
 from app.models.governance import ActionApproval, ToolExecution
-from app.models.productivity import Project, ProjectFile, Reminder, Task
+from app.models.productivity import Project, Reminder, Task
 from app.permissions.engine import ALLOWLISTED_TOOLS, evaluate_tool_permission
 from app.services.audit import record_audit
-
-
-ALLOWLISTED_APPS = {
-    "notepad": "notepad.exe",
-    "calculator": "calc.exe",
-    "browser": "default_browser",
-    "explorer": "explorer.exe",
-    "vscode": "code",
-}
 
 
 def _user_sandbox_dir(user_id: str) -> Path:
@@ -53,12 +59,23 @@ def _summarize_action(tool_name: str, args: dict[str, Any]) -> str:
         return f"Save memory [{args.get('category', 'preference')}]: '{args.get('title', 'Note')}'"
     if tool_name == "create_workspace_file":
         return f"Write workspace file '{args.get('filename', 'note.md')}'"
+    if tool_name == "create_approved_directory":
+        return f"Create workspace directory '{args.get('dir_path', '')}'"
+    if tool_name == "move_or_copy_sandbox_file":
+        op = "Copy" if args.get("copy_only") else "Move"
+        return f"{op} '{args.get('src_path', '')}' -> '{args.get('dest_path', '')}'"
     if tool_name == "delete_workspace_file":
         return f"Delete workspace file '{args.get('filename', '')}'"
     if tool_name == "open_approved_url":
         return f"Open external URL: {args.get('url', '')}"
     if tool_name == "launch_approved_app":
         return f"Launch application: {args.get('app_id', '')}"
+    if tool_name == "control_window":
+        return f"Window '{args.get('title_query', '')}' -> {args.get('action', 'focus')}"
+    if tool_name == "set_system_volume":
+        return f"Adjust system volume: {args.get('action', 'up')}"
+    if tool_name == "set_display_brightness":
+        return f"Set display brightness to {args.get('percent', 70)}%"
     return f"Execute {tool_name}"
 
 
@@ -69,6 +86,12 @@ async def _run_tool_logic(
     tool_name: str,
     args: dict[str, Any],
 ) -> dict[str, Any]:
+    if tool_name == "get_system_telemetry":
+        return get_system_telemetry()
+
+    if tool_name == "list_open_windows":
+        return {"windows": list_open_windows()}
+
     if tool_name == "list_tasks":
         tasks = (
             await db.execute(
@@ -115,26 +138,19 @@ async def _run_tool_logic(
         }
 
     if tool_name == "search_workspace_files":
-        sandbox = _user_sandbox_dir(user_id)
-        query = str(args.get("query", "")).lower().strip()
-        matches = []
-        for path in sandbox.rglob("*"):
-            if path.is_file():
-                rel = path.relative_to(sandbox).as_posix()
-                if not query or query in rel.lower():
-                    matches.append({"filename": rel, "size_bytes": path.stat().st_size})
-        return {"files": matches[:50]}
+        files = search_approved_files(
+            user_id,
+            query=str(args.get("query", "")),
+            directory=args.get("directory"),
+        )
+        return {"files": files}
 
     if tool_name == "read_workspace_file":
-        filename = str(args.get("filename", ""))
-        target = _safe_resolve_user_path(user_id, filename)
-        if not target.exists() or not target.is_file():
-            raise FileNotFoundError(f"File '{filename}' was not found in your workspace.")
-        raw = target.read_text(encoding="utf-8", errors="replace")[:12000]
-        return {
-            "filename": filename,
-            "isolated_content": sanitize_untrusted_text(raw, source_label=filename),
-        }
+        filename = str(args.get("filename") or args.get("file_path") or "")
+        return read_document_or_pdf(user_id, filename)
+
+    if tool_name == "fetch_webpage_text":
+        return await fetch_webpage_summary_text(str(args.get("url", "")))
 
     if tool_name == "create_task":
         title = str(args.get("title", "")).strip()
@@ -155,7 +171,7 @@ async def _run_tool_logic(
         db.add(task)
         await db.commit()
         await db.refresh(task)
-        return {"task_id": task.id, "title": task.title, "status": task.status}
+        return {"task_id": task.id, "title": task.title, "status": task.status, "verified": True}
 
     if tool_name == "schedule_reminder":
         title = str(args.get("title", "")).strip()
@@ -180,6 +196,7 @@ async def _run_tool_logic(
             "title": reminder.title,
             "remind_at": reminder.remind_at.isoformat(),
             "status": reminder.status,
+            "verified": True,
         }
 
     if tool_name == "save_memory":
@@ -192,7 +209,10 @@ async def _run_tool_logic(
             source="assistant_approved",
             consent_granted=True,
         )
-        return {"memory_id": mem.id, "title": mem.title, "category": mem.category}
+        return {"memory_id": mem.id, "title": mem.title, "category": mem.category, "verified": True}
+
+    if tool_name == "create_approved_directory":
+        return create_approved_directory(user_id, str(args.get("dir_path", "")))
 
     if tool_name == "create_workspace_file":
         filename = str(args.get("filename", "")).strip()
@@ -207,7 +227,16 @@ async def _run_tool_logic(
             "size_bytes": len(data),
             "sha256": digest,
             "status": "written",
+            "verified": target.exists(),
         }
+
+    if tool_name == "move_or_copy_sandbox_file":
+        return move_or_copy_sandbox_file(
+            user_id,
+            str(args.get("src_path", "")),
+            str(args.get("dest_path", "")),
+            copy_only=bool(args.get("copy_only", False)),
+        )
 
     if tool_name == "delete_workspace_file":
         filename = str(args.get("filename", "")).strip()
@@ -215,30 +244,26 @@ async def _run_tool_logic(
         if not target.exists():
             raise FileNotFoundError(f"File '{filename}' does not exist.")
         target.unlink()
-        return {"filename": filename, "status": "deleted"}
+        return {"filename": filename, "status": "deleted", "verified": not target.exists()}
 
     if tool_name == "open_approved_url":
-        url = str(args.get("url", "")).strip()
-        parsed = urlparse(url)
-        if parsed.scheme not in {"https", "http"} or not parsed.netloc:
-            raise ValueError("Only valid http/https URLs are permitted.")
-        return {
-            "client_intent": "open_url",
-            "url": url,
-            "note": "Approved for desktop/web shell launch.",
-        }
+        return open_url_in_browser(str(args.get("url", "")))
 
     if tool_name == "launch_approved_app":
         app_id = str(args.get("app_id", "")).strip().lower()
+        target_path = args.get("target_path")
         if app_id not in ALLOWLISTED_APPS:
-            raise ValueError(
-                f"App '{app_id}' is not allowlisted. Allowed: {', '.join(sorted(ALLOWLISTED_APPS))}"
-            )
-        return {
-            "client_intent": "launch_app",
-            "app_id": app_id,
-            "executable_alias": ALLOWLISTED_APPS[app_id],
-        }
+            raise ValueError(f"App '{app_id}' is not allowlisted.")
+        return launch_application(app_id, target_path=str(target_path) if target_path else None)
+
+    if tool_name == "control_window":
+        return control_window(str(args.get("title_query", "")), str(args.get("action", "focus")))
+
+    if tool_name == "set_system_volume":
+        return adjust_windows_volume(str(args.get("action", "up")))
+
+    if tool_name == "set_display_brightness":
+        return set_windows_brightness(int(args.get("percent", 70)))
 
     raise ValueError(f"Unsupported tool: {tool_name}")
 
@@ -392,7 +417,6 @@ async def decide_action_approval(
         await db.commit()
         return {"status": "rejected", "approval_id": approval.id, "tool_execution_id": execution.id}
 
-    # Re-verify permissions at decision time so privilege cannot be bypassed
     perm_check = await evaluate_tool_permission(db, user_id=user_id, tool_name=execution.tool_name)
     if not perm_check.allowed:
         execution.status = "blocked"
