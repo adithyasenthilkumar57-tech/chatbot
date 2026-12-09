@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { echoApi, getSessionToken, WS_BASE_URL } from "@/services/api";
+import { echoApi, getSessionToken, getWsBaseUrl } from "@/services/api";
 import { useEcho } from "./EchoProvider";
 
 export interface VoicePipelineOptions {
@@ -340,7 +340,7 @@ export function useVoicePipeline(options: VoicePipelineOptions = {}) {
       return;
     }
 
-    const ws = new WebSocket(`${WS_BASE_URL}/api/v1/voice/ws/live?token=${encodeURIComponent(token)}`);
+    const ws = new WebSocket(`${getWsBaseUrl()}/api/v1/voice/ws/live?token=${encodeURIComponent(token)}`);
     wsRef.current = ws;
 
     ws.onmessage = (event) => {

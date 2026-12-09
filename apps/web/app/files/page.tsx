@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { Download, FileText, ShieldCheck, Trash2, Upload } from "lucide-react";
-import { API_BASE_URL, echoApi, getSessionToken } from "@/services/api";
+import { echoApi, getApiBaseUrl, getSessionToken } from "@/services/api";
 import { Badge, Button, Card } from "@/components/ui/primitives";
 
 export default function FilesPage() {
@@ -58,7 +58,7 @@ export default function FilesPage() {
 
   const handleDownload = async (id: string, filename: string) => {
     const token = getSessionToken();
-    const res = await fetch(`${API_BASE_URL}/api/v1/files/${id}/download`, {
+    const res = await fetch(`${getApiBaseUrl()}/api/v1/files/${id}/download`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       credentials: "include",
     });

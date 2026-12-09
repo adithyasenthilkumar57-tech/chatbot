@@ -71,7 +71,18 @@ cd backend
 .\.venv\Scripts\alembic.exe upgrade head
 ```
 
-### 4. Desktop Companion (Tauri 2)
+### 4. Deploy as a Single Unified Link on Vercel
+
+Root [vercel.json](vercel.json) configures **Vercel Services** so `apps/web/` (`/`) and `backend/` (`/api/*`, `/health`) deploy together under **one single project and URL**:
+
+1. Import the repository root (`chatbot`) on Vercel (do **not** split into separate frontend/backend projects—Vercel automatically groups them via `vercel.json`).
+2. Add Environment Variables in the Vercel project settings:
+   - `GEMINI_API_KEY`: Your Google Gemini API key
+   - `ECHO_JWT_SECRET` & `ECHO_ENCRYPTION_KEY`: Random 32+ char secrets
+   - `DATABASE_URL`: A hosted PostgreSQL URL (`postgresql+asyncpg://...`, e.g. Neon or Supabase) for persistent production storage
+3. Deploy — both the Next.js workspace and FastAPI backend are live on the same single URL!
+
+### 5. Desktop Companion (Tauri 2)
 
 See [docs/desktop-companion.md](docs/desktop-companion.md). Requires Rust (`winget install Rustlang.Rustup`):
 ```powershell

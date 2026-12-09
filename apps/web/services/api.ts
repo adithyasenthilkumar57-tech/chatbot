@@ -4,11 +4,43 @@
  * All AI requests flow exclusively through the authenticated FastAPI backend.
  */
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+export function getApiBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (typeof window !== "undefined") {
+    const isTauri = "__TAURI_INTERNALS__" in window;
+    if (isTauri) {
+      return configured || "http://127.0.0.1:8000";
+    }
+    // Web browser (both local localhost:3000 and single-link Vercel deployment):
+    // ignore localhost defaults when served from a deployed domain so requests stay same-origin.
+    if (configured && !configured.includes("127.0.0.1") && !configured.includes("localhost")) {
+      return configured;
+    }
+    return "";
+  }
+  return configured || "";
+}
 
-export const WS_BASE_URL =
-  process.env.NEXT_PUBLIC_WS_URL || "ws://127.0.0.1:8000";
+export function getWsBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_WS_URL?.trim();
+  if (typeof window !== "undefined") {
+    if ("__TAURI_INTERNALS__" in window) {
+      return configured || "ws://127.0.0.1:8000";
+    }
+    if (configured && !configured.includes("127.0.0.1") && !configured.includes("localhost")) {
+      return configured;
+    }
+    if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
+      return "ws://127.0.0.1:8000";
+    }
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${window.location.host}`;
+  }
+  return configured || "ws://127.0.0.1:8000";
+}
+
+export const API_BASE_URL = getApiBaseUrl();
+export const WS_BASE_URL = getWsBaseUrl();
 
 const TOKEN_STORAGE_KEY = "echo_session_token";
 
@@ -40,7 +72,7 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const res = await fetch(`${API_BASE_URL}/api/v1${path}`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/v1${path}`, {
     ...init,
     headers,
     credentials: "include",
@@ -286,7 +318,7 @@ export interface StreamEventHandlers {
 
 export const echoApi = {
   health: async () => {
-    const res = await fetch(`${API_BASE_URL}/health`);
+    const res = await fetch(`${getApiBaseUrl()}/health`);
     return res.json();
   },
 
@@ -405,7 +437,7 @@ export const echoApi = {
   ) => {
     const token = getSessionToken();
     const res = await fetch(
-      `${API_BASE_URL}/api/v1/conversations/${conversationId}/stream`,
+      `${getApiBaseUrl()}/api/v1/conversations/${conversationId}/stream`,
       {
         method: "POST",
         headers: {

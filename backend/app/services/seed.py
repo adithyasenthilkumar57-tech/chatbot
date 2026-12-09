@@ -40,6 +40,8 @@ DEFAULT_PERMISSIONS = [
 async def seed_builtin_characters(db: AsyncSession) -> list[Character]:
     manifest_path = ROOT_DIR / "assets" / "characters" / "manifest.json"
     if not manifest_path.exists():
+        manifest_path = Path(__file__).resolve().parents[1] / "characters_manifest.json"
+    if not manifest_path.exists():
         return []
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     characters: list[Character] = []

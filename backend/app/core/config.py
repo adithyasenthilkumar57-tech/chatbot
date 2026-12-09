@@ -1,5 +1,6 @@
 """ECHO Backend Configuration & Environment Validation."""
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -9,6 +10,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parents[3]
 BACKEND_DIR = Path(__file__).resolve().parents[2]
+IS_VERCEL = bool(os.environ.get("VERCEL"))
+DEFAULT_DATA_DIR = Path("/tmp/echo_data") if IS_VERCEL else (BACKEND_DIR / "data")
 
 
 class Settings(BaseSettings):
@@ -22,7 +25,9 @@ class Settings(BaseSettings):
     )
 
     # Environment
-    echo_env: Literal["development", "staging", "production", "test"] = "development"
+    echo_env: Literal["development", "staging", "production", "test"] = (
+        "production" if IS_VERCEL else "development"
+    )
     echo_api_host: str = "127.0.0.1"
     echo_api_port: int = 8000
     echo_cors_origins: str = (
@@ -46,14 +51,14 @@ class Settings(BaseSettings):
     echo_encryption_key: str = "echo-dev-insecure-enc-secret-replace-before-prod-32bytes"
     echo_access_token_expire_minutes: int = 1440
 
-    # Database (defaults to async SQLite locally; PostgreSQL+asyncpg in production)
-    database_url: str = f"sqlite+aiosqlite:///{(BACKEND_DIR / 'data' / 'echo.db').as_posix()}"
+    # Database (defaults to async SQLite locally or /tmp on Vercel; PostgreSQL+asyncpg in production)
+    database_url: str = f"sqlite+aiosqlite:///{(DEFAULT_DATA_DIR / 'echo.db').as_posix()}"
 
     # Optional Redis
     redis_url: str | None = None
 
     # Storage & Rate limiting
-    echo_storage_dir: str = str(BACKEND_DIR / "data" / "storage")
+    echo_storage_dir: str = str(DEFAULT_DATA_DIR / "storage")
     echo_max_upload_mb: int = 25
     echo_rate_limit_per_minute: int = 90
 
@@ -74,12 +79,23 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_list(self) -> list[str]:
-        return [o.strip() for o in self.echo_cors_origins.split(",") if o.strip()]
+        origins = [o.strip() for o in self.echo_cors_origins.split(",") if o.strip()]
+        vercel_url = os.environ.get("VERCEL_URL")
+        if vercel_url:
+            origins.append(f"https://{vercel_url.strip()}")
+        vercel_prod_url = os.environ.get("VERCEL_PROJECT_PRODUCTION_URL")
+        if vercel_prod_url:
+            origins.append(f"https://{vercel_prod_url.strip()}")
+        return list(dict.fromkeys(origins))
 
     @property
     def storage_path(self) -> Path:
         path = Path(self.echo_storage_dir)
-        path.mkdir(parents=True, exist_ok=True)
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            path = Path("/tmp/echo_data/storage")
+            path.mkdir(parents=True, exist_ok=True)
         return path
 
     @property
@@ -87,8 +103,11 @@ class Settings(BaseSettings):
         return self.database_url.startswith("postgresql")
 
     def ensure_runtime_dirs(self) -> None:
-        (BACKEND_DIR / "data").mkdir(parents=True, exist_ok=True)
-        self.storage_path.mkdir(parents=True, exist_ok=True)
+        try:
+            DEFAULT_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            Path("/tmp/echo_data").mkdir(parents=True, exist_ok=True)
+        _ = self.storage_path
 
 
 @lru_cache(maxsize=1)
