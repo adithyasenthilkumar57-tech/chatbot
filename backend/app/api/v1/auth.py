@@ -9,8 +9,9 @@ from app.ai.client import resolve_user_gemini_key
 from app.ai.groq_client import resolve_user_groq_key
 from app.api.deps import get_current_user, get_optional_current_user
 from app.api.v1.settings import serialize_user_settings
-from app.core.config import IS_VERCEL
+from app.core.config import IS_VERCEL, get_settings
 from app.core.rate_limit import enforce_rate_limit
+import secrets
 from app.core.security import create_access_token, hash_password, verify_password
 from app.database.session import get_db
 from app.models.character import CharacterPreference
@@ -184,6 +185,55 @@ async def login(
     await db.commit()
 
     token = create_access_token(user.id, {"username": user.username})
+    _set_auth_cookie(response, request, token)
+    return AuthResponse(access_token=token, user=await _build_user_out(db, user))
+
+
+@router.post("/local-workspace", response_model=AuthResponse)
+async def local_workspace_session(
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+):
+    """Issue a local workstation session without a login wall when running in local desktop/dev mode."""
+    settings = get_settings()
+    client_host = (request.client.host if request.client else "").lower()
+    is_loopback = client_host in {"127.0.0.1", "::1", "localhost", "testclient", ""}
+    if not settings.echo_local_auto_workspace or IS_VERCEL or not is_loopback:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Automatic local workspace mode is disabled in this environment.",
+        )
+
+    local_email = "local@echo.workstation"
+    local_username = "echo_operator"
+    user = (
+        await db.execute(
+            select(User).where(or_(User.email == local_email, User.username == local_username))
+        )
+    ).scalar_one_or_none()
+    if user is None:
+        user = User(
+            email=local_email,
+            username=local_username,
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+            is_active=True,
+        )
+        db.add(user)
+        await db.flush()
+        await bootstrap_user_defaults(db, user, "ECHO Operator")
+        await record_audit(
+            db,
+            user_id=user.id,
+            event_type="auth_local_workspace_created",
+            resource_type="user",
+            resource_id=user.id,
+            ip_address=request.client.host if request.client else None,
+        )
+        await db.commit()
+        await db.refresh(user)
+
+    token = create_access_token(user.id, {"username": user.username, "local_workspace": True})
     _set_auth_cookie(response, request, token)
     return AuthResponse(access_token=token, user=await _build_user_out(db, user))
 

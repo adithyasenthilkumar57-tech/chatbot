@@ -42,7 +42,13 @@ GEMINI_API_KEY=your_real_gemini_api_key_here
 ```
 *(You can also run ECHO first and connect/encrypt your Gemini API key inside **Settings -> Google Gemini API Key Vault**.)*
 
-### 2. Run Both Backend + Web Workspace
+### 2. Run Backend + Local Desktop Agent + Web Workspace
+
+First-time Windows setup (installs Backend, Desktop Agent, Chromium, and Web dependencies):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup-windows.ps1
+```
 
 From the project root (`C:\Users\Spurge\chatbot\chatbot`):
 
@@ -51,7 +57,9 @@ npm run dev
 ```
 
 - **Full ECHO Workspace**: http://localhost:3000
-- **Backend API & OpenAPI Docs**: http://127.0.0.1:8000/docs
+- **Backend API & OpenAPI Docs**: http://127.0.0.1:8000/api/docs
+- **Local Desktop Agent Health**: http://127.0.0.1:8765/health
+- See [Desktop Agent Architecture](docs/desktop-agent.md) for security boundaries and pairing details.
 
 ### 3. Optional: PostgreSQL + pgvector & Redis
 

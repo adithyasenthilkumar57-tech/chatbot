@@ -367,6 +367,20 @@ export interface StreamEventHandlers {
   onError?: (err: { message: string; detail?: string }) => void;
 }
 
+export interface DesktopAgentStatus {
+  connected: boolean;
+  local_agent_url: string;
+  agents: Array<{
+    agent_id: string;
+    hostname: string;
+    os: string;
+    agent_port: number;
+    connected_at: string;
+    bound_to_user: boolean;
+  }>;
+  telemetry?: Record<string, unknown>;
+}
+
 export interface AiProviderStatus {
   id: string;
   label: string;
@@ -440,6 +454,10 @@ export const echoApi = {
   },
 
   // Auth
+  localWorkspaceSession: () =>
+    apiFetch<{ access_token: string; user: EchoUser }>("/auth/local-workspace", {
+      method: "POST",
+    }),
   register: (payload: {
     email: string;
     username: string;
@@ -1046,4 +1064,21 @@ export const echoApi = {
       public_sheet_csv_supported: boolean;
       setup_instructions: string;
     }>("/knowledge/google-oauth/status"),
+
+  // Local Windows Desktop Agent Relay
+  getDesktopAgentStatus: () => apiFetch<DesktopAgentStatus>("/desktop-agent/status"),
+  createDesktopAgentPairCode: () =>
+    apiFetch<{ pair_code: string; expires_in_minutes: number; ws_endpoint: string }>(
+      "/desktop-agent/pair",
+      { method: "POST" }
+    ),
+  executeDesktopAgentAction: (
+    action: string,
+    args: Record<string, unknown> = {},
+    confirmed = false
+  ) =>
+    apiFetch<Record<string, unknown>>("/desktop-agent/execute", {
+      method: "POST",
+      body: JSON.stringify({ action, arguments: args, confirmed }),
+    }),
 };

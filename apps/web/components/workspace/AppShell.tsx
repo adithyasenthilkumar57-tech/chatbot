@@ -53,6 +53,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     loading,
     characters,
     settings,
+    desktopAgentStatus,
     theme,
     toggleTheme,
     logout,
@@ -178,6 +179,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {settings?.gemini_key_configured ? "Connected" : "Needs Key"}
             </Badge>
           </div>
+          <Link href="/computer" className="flex items-center justify-between text-xs hover:opacity-90">
+            <span className="text-[var(--echo-fg-muted)]">Desktop Agent</span>
+            <Badge tone={desktopAgentStatus?.connected ? "success" : "warning"}>
+              {desktopAgentStatus?.connected ? "Connected" : "Offline"}
+            </Badge>
+          </Link>
 
           <div className="flex items-center justify-between pt-1">
             <span className="truncate text-xs font-medium">

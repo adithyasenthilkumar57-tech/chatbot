@@ -48,6 +48,7 @@ export default function ChatPage() {
   const {
     user,
     conversations,
+    desktopAgentStatus,
     activeCharacter,
     activePreference,
     animationState,
@@ -82,6 +83,7 @@ export default function ChatPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<Array<{ id: string; filename: string }>>([]);
   const [liveSources, setLiveSources] = useState<WebSource[]>([]);
+  const [toolEvents, setToolEvents] = useState<Array<{ tool: string; status: string; detail?: string }>>([]);
   const [error, setError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -165,7 +167,11 @@ export default function ChatPage() {
           prev.map((m) => (m.id === tmpBotId ? { ...m, content: acc } : m))
         );
       },
-      onToolEvent: async () => {
+      onToolEvent: async (ev: Record<string, unknown>) => {
+        const toolName = String(ev.tool || ev.tool_name || "action");
+        const st = String(ev.status || "executed");
+        const detail = String(ev.summary || ev.reason || ev.error || "");
+        setToolEvents((prev) => [...prev.slice(-4), { tool: toolName, status: st, detail }]);
         await loadApprovals();
       },
       onDone: async () => {
@@ -740,6 +746,27 @@ export default function ChatPage() {
           </div>
         )}
 
+        {/* Live Tool / Computer Task Execution Activity */}
+        {toolEvents.length > 0 && (
+          <div className="border-b border-sky-500/20 bg-sky-500/5 px-4 py-2 flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-sky-400">Task Activity:</span>
+            {toolEvents.map((ev, idx) => (
+              <Badge
+                key={`${ev.tool}-${idx}`}
+                tone={
+                  ev.status === "executed"
+                    ? "success"
+                    : ev.status === "awaiting_approval"
+                    ? "warning"
+                    : "pink"
+                }
+              >
+                {ev.tool}: {ev.status}
+              </Badge>
+            ))}
+          </div>
+        )}
+
         {/* Composer */}
         <div className="border-t border-[var(--echo-border)] p-4 space-y-2.5">
           {attachedFiles.length > 0 && (
@@ -844,6 +871,20 @@ export default function ChatPage() {
         />
 
         <div className="w-full space-y-2 text-left text-xs border-t border-[var(--echo-border)] pt-4">
+          <div className="flex justify-between items-center">
+            <span className="text-[var(--echo-fg-muted)]">State</span>
+            <Badge tone={animationState === "ERROR" ? "pink" : animationState === "EXECUTING" || animationState === "SPEAKING" ? "blue" : "violet"}>
+              {animationState}
+            </Badge>
+          </div>
+          <div className="flex justify-between items-center">
+            <span className="text-[var(--echo-fg-muted)]">Computer</span>
+            <Badge tone={desktopAgentStatus?.connected ? "success" : "warning"}>
+              {desktopAgentStatus?.connected
+                ? `Online · ${desktopAgentStatus.agents[0]?.hostname || "Host"}`
+                : "Agent Offline"}
+            </Badge>
+          </div>
           <div className="flex justify-between">
             <span className="text-[var(--echo-fg-muted)]">Personality</span>
             <span className="font-medium capitalize">
@@ -855,7 +896,7 @@ export default function ChatPage() {
             <span className="font-medium">{activePreference?.voice_name || "Fenrir"}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-[var(--echo-fg-muted)]">Mode</span>
+            <span className="text-[var(--echo-fg-muted)]">AI Mode</span>
             <span className="font-medium uppercase">{selectedProvider}</span>
           </div>
         </div>

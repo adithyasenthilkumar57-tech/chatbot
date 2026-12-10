@@ -1,19 +1,24 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
-Write-Host "[1/3] Running Backend Pytest Suite..." -ForegroundColor Cyan
+Write-Host "[1/4] Running Local Desktop Agent Pytest Suite..." -ForegroundColor Cyan
+Set-Location $root
+& .\backend\.venv\Scripts\python.exe -m pytest desktop-agent/tests/test_desktop_agent.py -v
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+Write-Host "[2/4] Running Backend Pytest Suite..." -ForegroundColor Cyan
 Set-Location "$root\backend"
 .\.venv\Scripts\pytest.exe -v
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "[2/3] Running Frontend TypeScript Check & ESLint..." -ForegroundColor Cyan
+Write-Host "[3/4] Running Frontend TypeScript Check & ESLint..." -ForegroundColor Cyan
 Set-Location "$root\apps\web"
 .\node_modules\.bin\tsc.cmd --noEmit
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 pnpm lint
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "[3/3] Checking Rust Desktop Toolchain..." -ForegroundColor Cyan
+Write-Host "[4/4] Checking Rust Desktop Toolchain..." -ForegroundColor Cyan
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue) -and (Test-Path "$env:USERPROFILE\.cargo\bin\cargo.exe")) {
   $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
 }

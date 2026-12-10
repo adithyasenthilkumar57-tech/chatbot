@@ -6,6 +6,7 @@ import {
   CharacterModel,
   CharacterPreference,
   Conversation,
+  DesktopAgentStatus,
   echoApi,
   EchoUser,
   getSessionToken,
@@ -22,6 +23,7 @@ interface EchoContextValue {
   activeCharacter: CharacterModel | null;
   activePreference: CharacterPreference | null;
   conversations: Conversation[];
+  desktopAgentStatus: DesktopAgentStatus | null;
   animationState: AnimationState;
   speakingAmplitude: number;
   screenCaptureActive: boolean;
@@ -33,6 +35,7 @@ interface EchoContextValue {
   setMiniOpen: (open: boolean) => void;
   toggleTheme: () => Promise<void>;
   refreshAll: () => Promise<void>;
+  refreshDesktopAgentStatus: () => Promise<void>;
   login: (emailOrUsername: string, password: string) => Promise<void>;
   register: (payload: {
     email: string;
@@ -52,6 +55,7 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
   const [characters, setCharacters] = useState<CharacterModel[]>([]);
   const [preferences, setPreferences] = useState<CharacterPreference[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [desktopAgentStatus, setDesktopAgentStatus] = useState<DesktopAgentStatus | null>(null);
   const [animationState, setAnimationState] = useState<AnimationState>("IDLE");
   const [speakingAmplitude, setSpeakingAmplitude] = useState(0);
   const [screenCaptureActive, setScreenCaptureActive] = useState(false);
@@ -86,18 +90,40 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (!resolvedUser) {
+        const signedOut =
+          typeof window !== "undefined" &&
+          window.sessionStorage.getItem("echo_signed_out") === "1";
+        const isLocalHost =
+          typeof window !== "undefined" &&
+          (window.location.hostname === "localhost" ||
+            window.location.hostname === "127.0.0.1" ||
+            "__TAURI_INTERNALS__" in window);
+
+        if (!signedOut && isLocalHost) {
+          const localAuth = await echoApi.localWorkspaceSession().catch(() => null);
+          if (localAuth?.access_token && localAuth?.user) {
+            setSessionToken(localAuth.access_token);
+            resolvedUser = localAuth.user;
+          }
+        }
+      }
+
+      if (!resolvedUser) {
         setUser(null);
         setSettings(null);
         setPreferences([]);
         setConversations([]);
+        setDesktopAgentStatus(null);
         setLoading(false);
         return;
       }
 
-      const [prefs, convs] = await Promise.all([
+      const [prefs, convs, agentStat] = await Promise.all([
         echoApi.listCharacterPrefs(),
         echoApi.listConversations(),
+        echoApi.getDesktopAgentStatus().catch(() => null),
       ]);
+      setDesktopAgentStatus(agentStat);
       setUser(resolvedUser);
       setSettings(resolvedUser.settings || null);
       setPreferences(prefs);
@@ -114,6 +140,11 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
     }
   }, [applyTheme]);
 
+  const refreshDesktopAgentStatus = useCallback(async () => {
+    const stat = await echoApi.getDesktopAgentStatus().catch(() => null);
+    if (stat) setDesktopAgentStatus(stat);
+  }, []);
+
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -126,7 +157,18 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
     };
   }, [refreshAll]);
 
+  useEffect(() => {
+    if (!user) return;
+    const timer = window.setInterval(() => {
+      void refreshDesktopAgentStatus();
+    }, 12000);
+    return () => window.clearInterval(timer);
+  }, [user, refreshDesktopAgentStatus]);
+
   const login = async (emailOrUsername: string, password: string) => {
+    if (typeof window !== "undefined") {
+      window.sessionStorage.removeItem("echo_signed_out");
+    }
     const res = await echoApi.login({ email_or_username: emailOrUsername, password });
     setSessionToken(res.access_token);
     await refreshAll();
@@ -138,18 +180,25 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
     password: string;
     display_name?: string;
   }) => {
+    if (typeof window !== "undefined") {
+      window.sessionStorage.removeItem("echo_signed_out");
+    }
     const res = await echoApi.register(payload);
     setSessionToken(res.access_token);
     await refreshAll();
   };
 
   const logout = async () => {
+    if (typeof window !== "undefined") {
+      window.sessionStorage.setItem("echo_signed_out", "1");
+    }
     await echoApi.logout().catch(() => {});
     setSessionToken(null);
     setUser(null);
     setSettings(null);
     setPreferences([]);
     setConversations([]);
+    setDesktopAgentStatus(null);
   };
 
   const toggleTheme = async () => {
@@ -179,6 +228,7 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
         activeCharacter,
         activePreference,
         conversations,
+        desktopAgentStatus,
         animationState,
         speakingAmplitude,
         screenCaptureActive,
@@ -190,6 +240,7 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
         setMiniOpen,
         toggleTheme,
         refreshAll,
+        refreshDesktopAgentStatus,
         login,
         register,
         logout,

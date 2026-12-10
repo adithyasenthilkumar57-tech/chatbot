@@ -12,6 +12,7 @@ from app.api.v1 import (
     auth,
     characters,
     chat,
+    desktop_agent,
     files,
     integrations,
     knowledge,
@@ -114,3 +115,4 @@ app.include_router(usage.router, prefix=API_PREFIX)
 app.include_router(system.router, prefix=API_PREFIX)
 app.include_router(agent.router, prefix=API_PREFIX)
 app.include_router(knowledge.router, prefix=API_PREFIX)
+app.include_router(desktop_agent.router, prefix=API_PREFIX)

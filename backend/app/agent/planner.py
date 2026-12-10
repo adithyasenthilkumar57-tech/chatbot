@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.client import GeminiClientService, resolve_user_gemini_key
 from app.ai.models_registry import get_fallback_models, resolve_chat_model
 from app.ai.modes import detect_echo_mode
+from app.api.v1.desktop_agent import trigger_agents_emergency_stop
 from app.models.knowledge import AgentRun, AgentStep
 from app.models.user import User
 from app.permissions.engine import ALLOWLISTED_TOOLS
@@ -42,6 +43,14 @@ def _heuristic_fallback_plan(goal: str) -> list[dict[str, Any]]:
                 "arguments": {},
             }
         )
+    if any(w in low for w in ("process", "running task", "task manager")):
+        steps.append(
+            {
+                "tool_name": "list_running_processes",
+                "rationale": "Inspect active Windows processes and memory consumption.",
+                "arguments": {"limit": 15},
+            }
+        )
     if any(w in low for w in ("window", "running apps", "open windows")):
         steps.append(
             {
@@ -50,12 +59,36 @@ def _heuristic_fallback_plan(goal: str) -> list[dict[str, Any]]:
                 "arguments": {},
             }
         )
-    if any(w in low for w in ("react", "project", "find", "file", "readme", "code", "architecture", "folder")):
+    if any(w in low for w in ("screenshot", "screen", "what is on my screen")):
+        steps.append(
+            {
+                "tool_name": "capture_desktop_screenshot",
+                "rationale": "Capture current screen with explicit user permission.",
+                "arguments": {},
+            }
+        )
+    if any(w in low for w in ("inspect", "architecture", "project")):
+        steps.append(
+            {
+                "tool_name": "inspect_project_directory",
+                "rationale": "Inspect project layout, package manifests, and git status.",
+                "arguments": {},
+            }
+        )
+    if any(w in low for w in ("react", "find", "file", "readme", "code", "folder")):
         steps.append(
             {
                 "tool_name": "search_workspace_files",
                 "rationale": "Search approved project and workspace directories for relevant files.",
                 "arguments": {"query": "README" if "readme" in low else ""},
+            }
+        )
+    if "google" in low or ("search" in low and "file" not in low):
+        steps.append(
+            {
+                "tool_name": "search_google",
+                "rationale": "Search Google / web sources and gather live citations.",
+                "arguments": {"query": goal[:120], "open_in_browser": True},
             }
         )
     if "antigravity" in low:
@@ -317,13 +350,14 @@ async def emergency_stop_all(db: AsyncSession, *, user_id: str) -> dict[str, int
         s.status = "cancelled"
         s.verification_note = "Stopped via Emergency Stop."
 
+    stopped_agents = await trigger_agents_emergency_stop(user_id=user_id)
     await record_audit(
         db,
         user_id=user_id,
         event_type="emergency_stop_triggered",
         resource_type="agent_run",
         status="success",
-        details={"cancelled_runs": len(runs), "cancelled_steps": len(steps)},
+        details={"cancelled_runs": len(runs), "cancelled_steps": len(steps), "stopped_desktop_agents": stopped_agents},
     )
     await db.commit()
-    return {"cancelled_runs": len(runs), "cancelled_steps": len(steps)}
+    return {"cancelled_runs": len(runs), "cancelled_steps": len(steps), "stopped_desktop_agents": stopped_agents}

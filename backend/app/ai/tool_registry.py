@@ -258,5 +258,121 @@ def get_gemini_tool_declarations() -> list[types.Tool]:
                 "required": ["percent"],
             },
         ),
+        types.FunctionDeclaration(
+            name="search_file_contents",
+            description="Search for text or symbol matches inside approved workspace/project files.",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string"},
+                    "directory": {"type": "string"},
+                    "extension_filter": {"type": "string"},
+                },
+                "required": ["pattern"],
+            },
+        ),
+        types.FunctionDeclaration(
+            name="inspect_project_directory",
+            description="Inspect a project directory layout, manifests (package.json, pyproject.toml), and git status.",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Directory path on approved workspace/desktop"}
+                },
+            },
+        ),
+        types.FunctionDeclaration(
+            name="list_running_processes",
+            description="List top running desktop processes with CPU and RAM utilization.",
+            parameters_json_schema={"type": "object", "properties": {"limit": {"type": "integer"}}},
+        ),
+        types.FunctionDeclaration(
+            name="search_google",
+            description="Open a Google search in the desktop browser and return cited results.",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string"},
+                    "open_in_browser": {"type": "boolean"},
+                },
+                "required": ["query"],
+            },
+        ),
+        types.FunctionDeclaration(
+            name="capture_desktop_screenshot",
+            description="Capture a permissioned screenshot of the Windows desktop via the local Desktop Agent.",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "monitor_index": {"type": "integer"},
+                    "save_copy": {"type": "boolean"},
+                },
+            },
+        ),
+        types.FunctionDeclaration(
+            name="run_approved_terminal",
+            description="Propose running an allowlisted single developer/system command (git, python, pytest, npm, pnpm, ruff) via the Desktop Agent.",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string"},
+                    "cwd": {"type": "string"},
+                    "shell": {"type": "string", "enum": ["powershell", "cmd"]},
+                },
+                "required": ["command"],
+            },
+        ),
+        types.FunctionDeclaration(
+            name="start_dev_server",
+            description="Propose starting a supervised development server (requires confirmation).",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "command": {"type": "string"},
+                    "cwd": {"type": "string"},
+                },
+                "required": ["command"],
+            },
+        ),
+        types.FunctionDeclaration(
+            name="check_dev_logs",
+            description="Read recent stdout/stderr logs from a running supervised dev server.",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "server_id": {"type": "string"},
+                    "tail": {"type": "integer"},
+                },
+                "required": ["server_id"],
+            },
+        ),
+        types.FunctionDeclaration(
+            name="mouse_keyboard_action",
+            description="Propose a controlled mouse click or keyboard input on Windows desktop (requires confirmation).",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "action_type": {"type": "string", "enum": ["move", "click", "type_text", "press_key", "hotkey"]},
+                    "x": {"type": "integer"},
+                    "y": {"type": "integer"},
+                    "text": {"type": "string"},
+                    "keys": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["action_type"],
+            },
+        ),
+        types.FunctionDeclaration(
+            name="organize_directory",
+            description="Propose organizing an approved folder by file type category (requires confirmation).",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "dry_run": {"type": "boolean"},
+                },
+                "required": ["path"],
+            },
+        ),
     ]
     return [types.Tool(function_declarations=declarations)]

@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     echo_jwt_secret: str = "echo-dev-insecure-jwt-secret-replace-before-prod-32bytes"
     echo_encryption_key: str = "echo-dev-insecure-enc-secret-replace-before-prod-32bytes"
     echo_access_token_expire_minutes: int = 1440
+    echo_local_auto_workspace: bool = Field(default=(not IS_VERCEL), alias="ECHO_LOCAL_AUTO_WORKSPACE")
+
+    # Local Desktop Agent Relay
+    echo_desktop_agent_url: str = Field(default="http://127.0.0.1:8765", alias="ECHO_DESKTOP_AGENT_URL")
+    echo_backend_agent_secret: str | None = Field(default=None, alias="ECHO_BACKEND_AGENT_SECRET")
 
     # Database (defaults to async SQLite locally or /tmp on Vercel; PostgreSQL+asyncpg in production)
     database_url: str = f"sqlite+aiosqlite:///{(DEFAULT_DATA_DIR / 'echo.db').as_posix()}"

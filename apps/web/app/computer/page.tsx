@@ -8,6 +8,8 @@ import {
   CheckCircle2,
   Cpu,
   HardDrive,
+  KeyRound,
+  Monitor,
   OctagonX,
   Play,
   RefreshCw,
@@ -27,7 +29,7 @@ type TelemetryData = Awaited<ReturnType<typeof echoApi.getSystemTelemetry>>["tel
 type AgentRunItem = Awaited<ReturnType<typeof echoApi.listAgentRuns>>["runs"][number];
 
 export default function ComputerControlPage() {
-  const { settings, refreshAll } = useEcho();
+  const { settings, desktopAgentStatus, refreshAll, refreshDesktopAgentStatus } = useEcho();
   const [telemetry, setTelemetry] = useState<TelemetryData | null>(null);
   const [allowlistedApps, setAllowlistedApps] = useState<string[]>([]);
   const [windows, setWindows] = useState<Array<{ title: string; handle: number; class_name: string }>>([]);
@@ -38,6 +40,11 @@ export default function ComputerControlPage() {
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyPlan, setBusyPlan] = useState(false);
+  const [pairCode, setPairCode] = useState<string | null>(null);
+  const [terminalCmd, setTerminalCmd] = useState("git status --short");
+  const [terminalOutput, setTerminalOutput] = useState<string | null>(null);
+  const [screenshotSrc, setScreenshotSrc] = useState<string | null>(null);
+  const [busyTerminal, setBusyTerminal] = useState(false);
 
   const loadAll = useCallback(async () => {
     try {
@@ -146,6 +153,135 @@ export default function ComputerControlPage() {
           {statusNotice}
         </Card>
       )}
+
+      {/* Local Desktop Agent Connection & Safe Terminal Runner */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card className="p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Monitor className="h-4 w-4 text-sky-400" />
+              <h2 className="text-sm font-semibold">Local Windows Desktop Agent</h2>
+            </div>
+            <Badge tone={desktopAgentStatus?.connected ? "success" : "warning"}>
+              {desktopAgentStatus?.connected
+                ? `Connected (${desktopAgentStatus.agents[0]?.hostname || "Host"})`
+                : "Offline"}
+            </Badge>
+          </div>
+          <p className="text-xs text-[var(--echo-fg-muted)]">
+            {desktopAgentStatus?.connected
+              ? `Relay active on port ${desktopAgentStatus.agents[0]?.agent_port ?? 8765} (${desktopAgentStatus.agents[0]?.os || "Windows"}). ECHO can inspect files, launch apps, search Google, and capture screenshots with permission.`
+              : "Start desktop-agent/main.py (or run 'npm run dev' locally) to connect real Windows laptop control."}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={async () => {
+                await refreshDesktopAgentStatus();
+                setStatusNotice("Refreshed Local Desktop Agent relay status.");
+              }}
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Check Agent
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={async () => {
+                const res = await echoApi.createDesktopAgentPairCode().catch(() => null);
+                if (res?.pair_code) setPairCode(res.pair_code);
+              }}
+            >
+              <KeyRound className="h-3.5 w-3.5" /> Generate Pair Code
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={async () => {
+                setStatusNotice(null);
+                try {
+                  const res = await echoApi.executeDesktopAgentAction("capture_screenshot", {}, true);
+                  if (res.ok && typeof res.image_base64 === "string") {
+                    setScreenshotSrc(`data:image/png;base64,${res.image_base64}`);
+                    setStatusNotice(`Captured desktop screen (${String(res.width)}x${String(res.height)}).`);
+                  } else {
+                    setStatusNotice(String(res.error || "Screenshot requires active Desktop Agent."));
+                  }
+                } catch (err) {
+                  setStatusNotice(err instanceof Error ? err.message : "Desktop Agent offline.");
+                }
+              }}
+            >
+              <Monitor className="h-3.5 w-3.5" /> Capture Screen
+            </Button>
+          </div>
+          {pairCode && (
+            <div className="rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-xs">
+              Pairing code: <span className="font-mono font-semibold text-violet-300">{pairCode}</span> (expires in 10 min)
+            </div>
+          )}
+          {screenshotSrc && (
+            <div className="overflow-hidden rounded-xl border border-[var(--echo-border)]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={screenshotSrc} alt="Live Desktop Agent Screen Capture" className="w-full h-auto" />
+            </div>
+          )}
+        </Card>
+
+        <Card className="p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Terminal className="h-4 w-4 text-violet-400" />
+              <h2 className="text-sm font-semibold">Allowlisted Terminal Console</h2>
+            </div>
+            <Badge tone="blue">Single Safe Commands Only</Badge>
+          </div>
+          <p className="text-xs text-[var(--echo-fg-muted)]">
+            Proposes allowlisted developer commands (`git`, `python`, `pytest`, `npm`, `pnpm`, `ruff`, `dir`) through ECHO&apos;s approval gate.
+          </p>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!terminalCmd.trim()) return;
+              setBusyTerminal(true);
+              setTerminalOutput(null);
+              try {
+                const res = await echoApi.proposeTool("run_approved_terminal", {
+                  command: terminalCmd.trim(),
+                  shell: "powershell",
+                });
+                if (res.status === "awaiting_approval") {
+                  setStatusNotice(`Queued terminal command '${terminalCmd.trim()}' for explicit confirmation in Chat/Approvals.`);
+                } else if (res.status === "blocked") {
+                  setStatusNotice(String(res.reason || "Blocked: switch to Execute mode & grant terminal_commands scope."));
+                } else {
+                  setTerminalOutput(JSON.stringify(res.result ?? res, null, 2));
+                }
+              } catch (err) {
+                setStatusNotice(err instanceof Error ? err.message : "Failed to run terminal command.");
+              } finally {
+                setBusyTerminal(false);
+              }
+            }}
+            className="flex gap-2"
+          >
+            <Input
+              value={terminalCmd}
+              onChange={(e) => setTerminalCmd(e.target.value)}
+              placeholder="e.g. git status --short"
+              className="flex-1 font-mono text-xs"
+            />
+            <Button type="submit" size="sm" disabled={busyTerminal || !terminalCmd.trim()}>
+              <Play className="h-3.5 w-3.5" /> {busyTerminal ? "Running…" : "Queue"}
+            </Button>
+          </form>
+          {terminalOutput && (
+            <pre className="max-h-40 overflow-auto rounded-xl border border-[var(--echo-border)] bg-black/50 p-3 font-mono text-[11px] text-emerald-300">
+              {terminalOutput}
+            </pre>
+          )}
+        </Card>
+      </div>
 
       {/* System Telemetry Grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

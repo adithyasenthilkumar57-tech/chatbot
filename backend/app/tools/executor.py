@@ -8,6 +8,7 @@ import hashlib
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.desktop_agent import dispatch_to_desktop_agent
 from app.core.config import get_settings
 from app.hands.system_monitor import (
     adjust_windows_volume,
@@ -77,7 +78,43 @@ def _summarize_action(tool_name: str, args: dict[str, Any]) -> str:
         return f"Adjust system volume: {args.get('action', 'up')}"
     if tool_name == "set_display_brightness":
         return f"Set display brightness to {args.get('percent', 70)}%"
+    if tool_name == "capture_desktop_screenshot":
+        return "Capture current desktop screen via ECHO Desktop Agent"
+    if tool_name == "search_google":
+        return f"Search Google for '{args.get('query', '')}'"
+    if tool_name == "run_approved_terminal":
+        return f"Run terminal command: {args.get('command', '')}"
+    if tool_name == "start_dev_server":
+        return f"Start dev server '{args.get('name', 'dev-server')}': {args.get('command', '')}"
+    if tool_name == "stop_dev_server":
+        return f"Stop dev server '{args.get('server_id', '')}'"
+    if tool_name == "mouse_keyboard_action":
+        return f"Desktop input action: {args.get('action_type', '')}"
+    if tool_name == "organize_directory":
+        return f"Organize directory '{args.get('path', '')}'"
     return f"Execute {tool_name}"
+
+
+async def _relay_or_raise(
+    agent_action: str,
+    arguments: dict[str, Any],
+    *,
+    user_id: str,
+    confirmed: bool = False,
+) -> dict[str, Any]:
+    res = await dispatch_to_desktop_agent(
+        agent_action,
+        arguments,
+        confirmed=confirmed,
+        user_id=user_id,
+    )
+    if res is None:
+        raise RuntimeError(
+            "ECHO Local Desktop Agent is offline. Start desktop-agent/main.py (or run 'npm run dev') so ECHO can execute local Windows operations."
+        )
+    if not res.get("ok"):
+        raise RuntimeError(str(res.get("error") or f"Desktop Agent failed executing '{agent_action}'."))
+    return res
 
 
 async def _run_tool_logic(
@@ -88,10 +125,102 @@ async def _run_tool_logic(
     args: dict[str, Any],
 ) -> dict[str, Any]:
     if tool_name == "get_system_telemetry":
+        relayed = await dispatch_to_desktop_agent("system_telemetry", {}, user_id=user_id)
+        if relayed and relayed.get("ok"):
+            return relayed
         return get_system_telemetry()
 
     if tool_name == "list_open_windows":
+        relayed = await dispatch_to_desktop_agent("list_windows", {}, user_id=user_id)
+        if relayed and relayed.get("ok"):
+            return relayed
         return {"windows": list_open_windows()}
+
+    if tool_name == "list_running_processes":
+        relayed = await dispatch_to_desktop_agent(
+            "list_running_processes", {"limit": int(args.get("limit", 25))}, user_id=user_id
+        )
+        if relayed and relayed.get("ok"):
+            return relayed
+        import psutil
+
+        procs = []
+        for p in psutil.process_iter(["pid", "name", "memory_percent", "cpu_percent"]):
+            try:
+                procs.append(p.info)
+            except Exception:
+                continue
+        procs.sort(key=lambda x: float(x.get("memory_percent") or 0.0), reverse=True)
+        return {"processes": procs[: int(args.get("limit", 25))], "verified": True}
+
+    if tool_name == "search_workspace_files":
+        relayed = await dispatch_to_desktop_agent(
+            "search_files",
+            {"query": str(args.get("query", "")) or ".", "directory": args.get("directory")},
+            user_id=user_id,
+        )
+        if relayed and relayed.get("ok"):
+            return relayed
+        files = search_approved_files(
+            user_id,
+            query=str(args.get("query", "")),
+            directory=args.get("directory"),
+        )
+        return {"files": files}
+
+    if tool_name == "search_file_contents":
+        relayed = await dispatch_to_desktop_agent(
+            "search_file_contents",
+            {
+                "pattern": str(args.get("pattern", "")),
+                "directory": args.get("directory"),
+                "extension_filter": args.get("extension_filter"),
+            },
+            user_id=user_id,
+        )
+        if relayed and relayed.get("ok"):
+            return relayed
+        raise RuntimeError("Content search across local directories requires ECHO Desktop Agent to be connected.")
+
+    if tool_name == "read_workspace_file":
+        filename = str(args.get("filename") or args.get("file_path") or "")
+        relayed = await dispatch_to_desktop_agent("read_file", {"path": filename}, user_id=user_id)
+        if relayed and relayed.get("ok"):
+            return relayed
+        return read_document_or_pdf(user_id, filename)
+
+    if tool_name == "inspect_project_directory":
+        relayed = await dispatch_to_desktop_agent(
+            "inspect_project", {"path": args.get("path")}, user_id=user_id
+        )
+        if relayed and relayed.get("ok"):
+            return relayed
+        files = search_approved_files(user_id, query="", directory=args.get("path"))
+        return {"root": args.get("path") or "workspace", "files": files[:60], "verified": True}
+
+    if tool_name == "fetch_webpage_text":
+        relayed = await dispatch_to_desktop_agent(
+            "inspect_webpage", {"url": str(args.get("url", ""))}, user_id=user_id
+        )
+        if relayed and relayed.get("ok"):
+            return relayed
+        return await fetch_webpage_summary_text(str(args.get("url", "")))
+
+    if tool_name == "web_search":
+        return await search_web_sources(str(args.get("query", "")))
+
+    if tool_name == "search_google":
+        relayed = await dispatch_to_desktop_agent(
+            "search_google",
+            {"query": str(args.get("query", "")), "open_in_browser": bool(args.get("open_in_browser", True))},
+            confirmed=True,
+            user_id=user_id,
+        )
+        try:
+            web_res = await search_web_sources(str(args.get("query", "")))
+        except Exception as exc:
+            web_res = {"error": str(exc)}
+        return {"desktop_browser": relayed, "search_results": web_res, "verified": bool(relayed and relayed.get("ok")) or ("results" in web_res)}
 
     if tool_name == "list_tasks":
         tasks = (
@@ -137,24 +266,6 @@ async def _run_tool_logic(
                 for m in mems
             ]
         }
-
-    if tool_name == "search_workspace_files":
-        files = search_approved_files(
-            user_id,
-            query=str(args.get("query", "")),
-            directory=args.get("directory"),
-        )
-        return {"files": files}
-
-    if tool_name == "read_workspace_file":
-        filename = str(args.get("filename") or args.get("file_path") or "")
-        return read_document_or_pdf(user_id, filename)
-
-    if tool_name == "fetch_webpage_text":
-        return await fetch_webpage_summary_text(str(args.get("url", "")))
-
-    if tool_name == "web_search":
-        return await search_web_sources(str(args.get("query", "")))
 
     if tool_name == "create_task":
         title = str(args.get("title", "")).strip()
@@ -251,6 +362,9 @@ async def _run_tool_logic(
         return {"filename": filename, "status": "deleted", "verified": not target.exists()}
 
     if tool_name == "open_approved_url":
+        relayed = await dispatch_to_desktop_agent("open_website", {"url": str(args.get("url", ""))}, user_id=user_id)
+        if relayed and relayed.get("ok"):
+            return relayed
         return open_url_in_browser(str(args.get("url", "")))
 
     if tool_name == "launch_approved_app":
@@ -258,16 +372,97 @@ async def _run_tool_logic(
         target_path = args.get("target_path")
         if app_id not in ALLOWLISTED_APPS:
             raise ValueError(f"App '{app_id}' is not allowlisted.")
+        relayed = await dispatch_to_desktop_agent(
+            "launch_app",
+            {"app_name": app_id, "args": [str(target_path)] if target_path else None},
+            user_id=user_id,
+        )
+        if relayed and relayed.get("ok"):
+            return relayed
         return launch_application(app_id, target_path=str(target_path) if target_path else None)
 
     if tool_name == "control_window":
-        return control_window(str(args.get("title_query", "")), str(args.get("action", "focus")))
+        action_val = str(args.get("action", "focus")).lower()
+        title_q = str(args.get("title_query", ""))
+        relayed = await dispatch_to_desktop_agent(
+            "close_window" if action_val == "close" else "switch_window",
+            {"title_query": title_q, "window_action": action_val},
+            confirmed=True,
+            user_id=user_id,
+        )
+        if relayed and relayed.get("ok"):
+            return relayed
+        return control_window(title_q, action_val)
 
     if tool_name == "set_system_volume":
         return adjust_windows_volume(str(args.get("action", "up")))
 
     if tool_name == "set_display_brightness":
         return set_windows_brightness(int(args.get("percent", 70)))
+
+    if tool_name == "capture_desktop_screenshot":
+        return await _relay_or_raise(
+            "capture_screenshot",
+            {"monitor_index": int(args.get("monitor_index", 1)), "save_copy": bool(args.get("save_copy", False))},
+            user_id=user_id,
+            confirmed=True,
+        )
+
+    if tool_name == "run_approved_terminal":
+        return await _relay_or_raise(
+            "run_terminal",
+            {
+                "command": str(args.get("command", "")),
+                "cwd": args.get("cwd"),
+                "shell": str(args.get("shell", "powershell")),
+            },
+            user_id=user_id,
+            confirmed=True,
+        )
+
+    if tool_name == "start_dev_server":
+        return await _relay_or_raise(
+            "start_dev_server",
+            {
+                "name": str(args.get("name", "dev-server")),
+                "command": str(args.get("command", "")),
+                "cwd": args.get("cwd"),
+            },
+            user_id=user_id,
+            confirmed=True,
+        )
+
+    if tool_name == "check_dev_logs":
+        return await _relay_or_raise(
+            "check_dev_logs",
+            {"server_id": str(args.get("server_id", "")), "tail": int(args.get("tail", 60))},
+            user_id=user_id,
+            confirmed=False,
+        )
+
+    if tool_name == "stop_dev_server":
+        return await _relay_or_raise(
+            "stop_dev_server",
+            {"server_id": str(args.get("server_id", ""))},
+            user_id=user_id,
+            confirmed=True,
+        )
+
+    if tool_name == "mouse_keyboard_action":
+        return await _relay_or_raise(
+            "mouse_keyboard_action",
+            dict(args),
+            user_id=user_id,
+            confirmed=True,
+        )
+
+    if tool_name == "organize_directory":
+        return await _relay_or_raise(
+            "organize_directory",
+            {"path": str(args.get("path", "")), "dry_run": bool(args.get("dry_run", False))},
+            user_id=user_id,
+            confirmed=True,
+        )
 
     raise ValueError(f"Unsupported tool: {tool_name}")
 

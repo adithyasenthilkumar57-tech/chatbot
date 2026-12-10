@@ -11,6 +11,8 @@ __pycache__/
 *.egg-info/
 .venv/
 backend/.venv/
+desktop-agent/.venv/
+desktop-agent/.env
 .pytest_cache/
 
 # Database & Local User Storage
@@ -19,6 +21,7 @@ backend/.venv/
 *.sqlite3
 data/
 backend/data/
+desktop-agent/data/
 
 # Node / Next.js
 node_modules/

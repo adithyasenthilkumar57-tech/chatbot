@@ -846,3 +846,106 @@ async def test_chat_ux_rename_regenerate_edit_and_docx_xlsx_extraction():
         assert len(final_msgs) == 2
         assert final_msgs[0]["content"] == "Edited question"
         assert final_msgs[1]["content"] == "Response #3"
+
+
+@pytest.mark.asyncio
+async def test_local_workspace_and_terminal_gating():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://127.0.0.1:8000") as client:
+        # Strict unauthenticated guard remains intact
+        me0 = await client.get("/api/v1/auth/me")
+        assert me0.status_code == 401
+
+        # Zero-login local workstation session works seamlessly in local dev
+        local = await client.post("/api/v1/auth/local-workspace")
+        assert local.status_code == 200
+        body = local.json()
+        assert body["access_token"]
+        assert body["user"]["username"] == "echo_operator"
+        headers = {"Authorization": f"Bearer {body['access_token']}"}
+
+        # Desktop agent status & pairing code issuance
+        st = await client.get("/api/v1/desktop-agent/status", headers=headers)
+        assert st.status_code == 200
+        assert "agents" in st.json()
+
+        pair = await client.post("/api/v1/desktop-agent/pair", headers=headers)
+        assert pair.status_code == 200
+        assert len(pair.json()["pair_code"]) == 8
+
+        # Terminal command execution is blocked in observe mode and requires confirmation even in execute mode
+        blocked_term = await client.post(
+            "/api/v1/tools/propose",
+            json={"tool_name": "run_approved_terminal", "arguments": {"command": "git status"}},
+            headers=headers,
+        )
+        assert blocked_term.status_code == 200
+        assert blocked_term.json()["status"] == "blocked"
+
+        await client.patch("/api/v1/settings", json={"operation_mode": "execute"}, headers=headers)
+        up_perm = await client.patch(
+            "/api/v1/permissions",
+            json={"scope": "terminal_commands", "granted": True},
+            headers=headers,
+        )
+        assert up_perm.status_code == 200
+
+        queued_term = await client.post(
+            "/api/v1/tools/propose",
+            json={"tool_name": "run_approved_terminal", "arguments": {"command": "git status"}},
+            headers=headers,
+        )
+        assert queued_term.status_code == 200
+        assert queued_term.json()["status"] == "awaiting_approval"
+
+
+def test_desktop_agent_websocket_relay_roundtrip():
+    import threading
+    from fastapi.testclient import TestClient
+
+    with TestClient(app) as client:
+        local = client.post("/api/v1/auth/local-workspace")
+        assert local.status_code == 200
+        headers = {"Authorization": f"Bearer {local.json()['access_token']}"}
+        pair = client.post("/api/v1/desktop-agent/pair", headers=headers)
+        pair_code = pair.json()["pair_code"]
+
+        with client.websocket_connect("/api/v1/desktop-agent/ws") as ws:
+            ws.send_json(
+                {
+                    "type": "hello",
+                    "agent_id": "test-win-agent",
+                    "hostname": "TEST-LAPTOP",
+                    "os": "Windows-11",
+                    "pair_code": pair_code,
+                    "agent_port": 8765,
+                }
+            )
+
+            exec_holder: dict = {}
+
+            def _call_execute() -> None:
+                resp = client.post(
+                    "/api/v1/desktop-agent/execute",
+                    json={"action": "search_files", "arguments": {"query": "README"}},
+                    headers=headers,
+                )
+                exec_holder["status"] = resp.status_code
+                exec_holder["json"] = resp.json()
+
+            t = threading.Thread(target=_call_execute, daemon=True)
+            t.start()
+
+            req_msg = ws.receive_json()
+            assert req_msg["type"] == "execute_action"
+            assert req_msg["action"] == "search_files"
+            ws.send_json(
+                {
+                    "type": "action_result",
+                    "request_id": req_msg["request_id"],
+                    "result": {"ok": True, "verified": True, "matches": [{"name": "README.md"}]},
+                }
+            )
+            t.join(timeout=10)
+            assert exec_holder["status"] == 200
+            assert exec_holder["json"]["ok"] is True
+            assert exec_holder["json"]["verified"] is True
