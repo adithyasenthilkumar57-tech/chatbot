@@ -6,7 +6,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.client import resolve_user_gemini_key
+from app.ai.groq_client import resolve_user_groq_key
 from app.api.deps import get_current_user, get_optional_current_user
+from app.api.v1.settings import serialize_user_settings
 from app.core.config import IS_VERCEL
 from app.core.rate_limit import enforce_rate_limit
 from app.core.security import create_access_token, hash_password, verify_password
@@ -66,35 +68,13 @@ async def _build_user_out(db: AsyncSession, user: User) -> UserOut:
         await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
     ).scalar_one_or_none()
     key_info = await resolve_user_gemini_key(db, user.id)
+    groq_info = await resolve_user_groq_key(db, user.id)
 
-    settings_out = None
-    if settings_row:
-        settings_out = UserSettingsOut(
-            theme=settings_row.theme,
-            companion_enabled=settings_row.companion_enabled,
-            companion_always_on_top=settings_row.companion_always_on_top,
-            companion_size=settings_row.companion_size,
-            companion_position_json=settings_row.companion_position_json,
-            global_shortcut=settings_row.global_shortcut,
-            startup_launch=settings_row.startup_launch,
-            pause_companion=settings_row.pause_companion,
-            voice_wake_word_enabled=settings_row.voice_wake_word_enabled,
-            voice_language=settings_row.voice_language,
-            voice_speed=settings_row.voice_speed,
-            mic_permission_granted=settings_row.mic_permission_granted,
-            screen_permission_granted=settings_row.screen_permission_granted,
-            operation_mode=settings_row.operation_mode,
-            memory_paused=settings_row.memory_paused,
-            gemini_key_configured=bool(key_info.api_key),
-            gemini_key_hint=key_info.hint,
-            gemini_key_source=key_info.source,
-            preferred_model=settings_row.preferred_model,
-            ai_provider=settings_row.ai_provider,
-            local_llm_base_url=settings_row.local_llm_base_url,
-            local_llm_model=settings_row.local_llm_model,
-            echo_mode=settings_row.echo_mode,
-            camera_privacy_locked=settings_row.camera_privacy_locked,
-        )
+    settings_out = (
+        serialize_user_settings(settings_row, key_info, groq_info)
+        if settings_row
+        else None
+    )
 
     return UserOut(
         id=user.id,

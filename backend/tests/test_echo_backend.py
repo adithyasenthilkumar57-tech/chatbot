@@ -246,14 +246,14 @@ async def test_streaming_chat_and_mocked_gemini_stream():
         assert conv_res.status_code == 201
         conv_id = conv_res.json()["id"]
 
-        # Without key -> honest diagnostic message & persistence
+        # Without any provider configured -> honest diagnostic message & persistence
         stream_res = await client.post(
             f"/api/v1/conversations/{conv_id}/stream",
             json={"content": "Hello Echo!"},
             headers=headers,
         )
         assert stream_res.status_code == 200
-        assert "Gemini API key is not connected yet" in stream_res.text
+        assert "GEMINI_API_KEY" in stream_res.text
 
         # With mocked Gemini SDK streaming chunk -> verifies end-to-end streaming & persistence
         await client.put(
@@ -296,7 +296,8 @@ async def test_streaming_chat_and_mocked_gemini_stream():
 
         msgs = (await client.get(f"/api/v1/conversations/{conv_id}/messages", headers=headers)).json()
         assert len(msgs) == 4
-        assert msgs[-1]["model_used"] == get_settings().gemini_model
+        assert msgs[-1]["model_used"].endswith(get_settings().gemini_model)
+        assert msgs[-1]["metadata_json"]["provider"] == "gemini"
 
 
 @pytest.mark.asyncio
@@ -636,3 +637,212 @@ async def test_production_auth_session_cookies_and_postgres_url_normalization():
         assert good_login.status_code == 200
         me_restored = await client.get("/api/v1/auth/me")
         assert me_restored.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_multi_provider_groq_ollama_failover_and_security():
+    from google.genai.errors import APIError
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        token = await _register_user(client, "multiprovider@example.com", "multiprovider")
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # 1. Inspect /ai/providers without keys — no secrets exposed
+        prov0 = await client.get("/api/v1/ai/providers", headers=headers)
+        assert prov0.status_code == 200
+        body0 = prov0.json()
+        assert body0["providers"]["gemini"]["configured"] is False
+        assert body0["providers"]["groq"]["configured"] is False
+        assert body0["providers"]["groq"]["last_error"] == "GROQ_API_KEY not configured"
+        assert "AIza" not in prov0.text
+        assert "gsk_" not in prov0.text
+
+        # 2. Save & delete encrypted Groq API key
+        raw_groq_secret = "gsk_" + "MockedGroqKeyValueForTestOnly123456"
+        save_g = await client.put(
+            "/api/v1/settings/groq-key",
+            json={"api_key": raw_groq_secret, "validate_live": False},
+            headers=headers,
+        )
+        assert save_g.status_code == 200
+        assert save_g.json()["configured"] is True
+        assert raw_groq_secret not in save_g.text  # Key must be masked cleanly
+
+        # Save a Gemini key as well so we can test Gemini 429 -> Groq failover
+        await client.put(
+            "/api/v1/settings/gemini-key",
+            json={"api_key": "AIza" + "MockedGeminiFailoverKey777", "validate_live": False},
+            headers=headers,
+        )
+
+        # 3. Gemini raises 429 quota -> Automatic failover preserves user question and answers via Groq!
+        async def fake_gemini_429(*_args, **_kwargs):
+            raise APIError(429, {"error": {"message": "Quota exceeded"}})
+            yield  # pragma: no cover
+
+        async def fake_groq_stream(**_kwargs):
+            yield {"type": "token", "text": "Here is a complete Python explanation from Groq."}
+            yield {"type": "usage", "input_tokens": 22, "output_tokens": 18, "total_tokens": 40}
+
+        conv = (
+            await client.post(
+                "/api/v1/conversations",
+                json={"title": "Multi-Provider Chat", "surface": "workspace"},
+                headers=headers,
+            )
+        ).json()
+
+        with (
+            patch("app.ai.client.GeminiClientService.stream_generate", side_effect=fake_gemini_429),
+            patch("app.ai.groq_client.GroqClientService.stream_chat", side_effect=fake_groq_stream),
+        ):
+            failover_res = await client.post(
+                f"/api/v1/conversations/{conv['id']}/stream",
+                json={"content": "Explain Python generators simply."},
+                headers=headers,
+            )
+        assert failover_res.status_code == 200
+        assert "from Groq." in failover_res.text
+
+        msgs = (await client.get(f"/api/v1/conversations/{conv['id']}/messages", headers=headers)).json()
+        last_msg = msgs[-1]
+        assert last_msg["metadata_json"]["provider"] == "groq"
+        assert last_msg["metadata_json"]["switched_from"] == "gemini"
+
+        # 4. Both hosted providers fail -> Local Ollama fallback answers transparently
+        from app.ai.groq_client import GroqProviderError
+
+        async def fake_groq_429(**_kwargs):
+            raise GroqProviderError("Rate limited", category="quota_exhausted", status_code=429)
+            yield  # pragma: no cover
+
+        async def fake_ollama_health(_url):
+            return {"connected": True, "base_url": "http://localhost:11434", "models": ["llama3.2"], "error": None}
+
+        async def fake_ollama_stream(**_kwargs):
+            yield "Answered locally by Ollama llama3.2!"
+
+        with (
+            patch("app.ai.client.GeminiClientService.stream_generate", side_effect=fake_gemini_429),
+            patch("app.ai.groq_client.GroqClientService.stream_chat", side_effect=fake_groq_429),
+            patch("app.ai.conversation_manager.check_ollama_status", side_effect=fake_ollama_health),
+            patch("app.ai.conversation_manager.stream_ollama_chat", side_effect=fake_ollama_stream),
+        ):
+            ollama_res = await client.post(
+                "/api/v1/chat",
+                json={"conversation_id": conv["id"], "content": "Follow up using local fallback"},
+                headers=headers,
+            )
+        assert ollama_res.status_code == 200
+        assert "Answered locally by Ollama llama3.2!" in ollama_res.json()["content"]
+        assert ollama_res.json()["provider"] == "ollama"
+
+        # 5. Cleanly delete Groq key
+        del_g = await client.delete("/api/v1/settings/groq-key", headers=headers)
+        assert del_g.status_code == 200
+        assert del_g.json()["configured"] is False
+
+
+@pytest.mark.asyncio
+async def test_chat_ux_rename_regenerate_edit_and_docx_xlsx_extraction():
+    import io
+    import zipfile
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        token = await _register_user(client, "chatux@example.com", "chatux")
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # 1. Upload synthetic valid .docx and .xlsx documents -> verify extraction works with stdlib OOXML
+        docx_buf = io.BytesIO()
+        with zipfile.ZipFile(docx_buf, "w") as zf:
+            zf.writestr(
+                "word/document.xml",
+                '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Project ECHO Architecture Specification</w:t></w:r></w:p></w:body></w:document>',
+            )
+        up_docx = await client.post(
+            "/api/v1/files/upload",
+            files={"file": ("spec.docx", docx_buf.getvalue(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+            headers=headers,
+        )
+        assert up_docx.status_code == 201
+        assert up_docx.json()["has_text_preview"] is True
+
+        xlsx_buf = io.BytesIO()
+        with zipfile.ZipFile(xlsx_buf, "w") as zf:
+            zf.writestr(
+                "xl/sharedStrings.xml",
+                '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Model</t></si><si><t>Groq</t></si></sst>',
+            )
+            zf.writestr(
+                "xl/worksheets/sheet1.xml",
+                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row><c t="s"><v>0</v></c><c t="s"><v>1</v></c></row></sheetData></worksheet>',
+            )
+        up_xlsx = await client.post(
+            "/api/v1/files/upload",
+            files={"file": ("benchmarks.xlsx", xlsx_buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            headers=headers,
+        )
+        assert up_xlsx.status_code == 201
+        assert up_xlsx.json()["has_text_preview"] is True
+
+        # 2. Rename & Search conversation
+        conv = (
+            await client.post(
+                "/api/v1/conversations",
+                json={"title": "Initial Title", "surface": "workspace"},
+                headers=headers,
+            )
+        ).json()
+        renamed = await client.patch(
+            f"/api/v1/conversations/{conv['id']}",
+            json={"title": "Python & Groq Deep Dive"},
+            headers=headers,
+        )
+        assert renamed.status_code == 200
+        assert renamed.json()["title"] == "Python & Groq Deep Dive"
+
+        searched = await client.get("/api/v1/conversations?q=Deep+Dive", headers=headers)
+        assert any(c["id"] == conv["id"] for c in searched.json())
+
+        # 3. Send -> Edit & Resend -> Regenerate using mocked Groq
+        await client.put(
+            "/api/v1/settings/groq-key",
+            json={"api_key": "gsk_" + "MockChatUxTestKey1234567", "validate_live": False},
+            headers=headers,
+        )
+
+        call_counter = {"n": 0}
+
+        async def fake_groq_counter(**_kwargs):
+            call_counter["n"] += 1
+            yield {"type": "token", "text": f"Response #{call_counter['n']}"}
+
+        with patch("app.ai.groq_client.GroqClientService.stream_chat", side_effect=fake_groq_counter):
+            r1 = await client.post(
+                f"/api/v1/conversations/{conv['id']}/stream",
+                json={"content": "Original question", "provider": "groq"},
+                headers=headers,
+            )
+            assert "Response #1" in r1.text
+
+            msgs = (await client.get(f"/api/v1/conversations/{conv['id']}/messages", headers=headers)).json()
+            user_msg_id = msgs[0]["id"]
+
+            r2 = await client.post(
+                f"/api/v1/conversations/{conv['id']}/messages/{user_msg_id}/edit",
+                json={"content": "Edited question", "provider": "groq"},
+                headers=headers,
+            )
+            assert "Response #2" in r2.text
+
+            r3 = await client.post(
+                f"/api/v1/conversations/{conv['id']}/regenerate",
+                json={"provider": "groq"},
+                headers=headers,
+            )
+            assert "Response #3" in r3.text
+
+        final_msgs = (await client.get(f"/api/v1/conversations/{conv['id']}/messages", headers=headers)).json()
+        assert len(final_msgs) == 2
+        assert final_msgs[0]["content"] == "Edited question"
+        assert final_msgs[1]["content"] == "Response #3"

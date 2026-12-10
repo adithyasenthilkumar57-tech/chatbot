@@ -157,7 +157,17 @@ export interface UserSettings {
   gemini_key_hint?: string | null;
   gemini_key_source: string;
   preferred_model?: string | null;
-  ai_provider?: "gemini" | "local_llm" | "custom_finetuned";
+  ai_provider?: "gemini" | "groq" | "ollama" | "local_llm" | "custom_finetuned";
+  provider_mode?: "auto" | "manual";
+  fallback_provider?: "gemini" | "groq" | "ollama" | "none";
+  provider_priority_json?: string[];
+  groq_key_configured?: boolean;
+  groq_key_hint?: string | null;
+  groq_key_source?: string;
+  preferred_groq_model?: string | null;
+  ollama_base_url?: string;
+  ollama_model?: string | null;
+  auto_fallback_enabled?: boolean;
   local_llm_base_url?: string | null;
   local_llm_model?: string | null;
   echo_mode?:
@@ -337,6 +347,16 @@ export interface ActionApprovalItem {
 export interface StreamEventHandlers {
   onMeta?: (data: { conversation_id: string; user_message_id: string }) => void;
   onState?: (state: AnimationState) => void;
+  onProvider?: (data: {
+    provider: string;
+    model: string;
+    mode: string;
+    switched_from?: string | null;
+    reason?: string | null;
+  }) => void;
+  onSources?: (data: {
+    results: Array<{ title: string; url: string; snippet: string }>;
+  }) => void;
   onToken?: (text: string) => void;
   onToolEvent?: (payload: {
     tool: string;
@@ -345,6 +365,72 @@ export interface StreamEventHandlers {
   }) => void;
   onDone?: (payload: Record<string, unknown>) => void;
   onError?: (err: { message: string; detail?: string }) => void;
+}
+
+export interface AiProviderStatus {
+  id: string;
+  label: string;
+  configured: boolean;
+  key_source?: string;
+  key_hint?: string | null;
+  selected_model?: string | null;
+  connected?: boolean;
+  base_url?: string;
+  last_error?: string | null;
+  models: Array<{
+    id: string;
+    label: string;
+    tier?: string;
+    capabilities?: string[];
+    recommended_for?: string;
+  }>;
+}
+
+async function consumeSseStream(
+  res: Response,
+  handlers: StreamEventHandlers
+): Promise<void> {
+  if (!res.ok || !res.body) {
+    throw new Error(`Streaming request failed (${res.status})`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const blocks = buffer.split("\n\n");
+    buffer = blocks.pop() || "";
+
+    for (const block of blocks) {
+      let eventName = "message";
+      let dataLine = "";
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event:")) {
+          eventName = line.slice(6).trim();
+        } else if (line.startsWith("data:")) {
+          dataLine += line.slice(5).trim();
+        }
+      }
+      if (!dataLine) continue;
+      try {
+        const parsed = JSON.parse(dataLine);
+        if (eventName === "meta") handlers.onMeta?.(parsed);
+        else if (eventName === "state") handlers.onState?.(parsed.animation_state);
+        else if (eventName === "provider") handlers.onProvider?.(parsed);
+        else if (eventName === "sources") handlers.onSources?.(parsed);
+        else if (eventName === "token") handlers.onToken?.(parsed.text || "");
+        else if (eventName === "tool_event") handlers.onToolEvent?.(parsed);
+        else if (eventName === "done") handlers.onDone?.(parsed);
+        else if (eventName === "error") handlers.onError?.(parsed);
+      } catch {
+        // ignore partial parse
+      }
+    }
+  }
 }
 
 export const echoApi = {
@@ -394,7 +480,7 @@ export const echoApi = {
     apiFetch<{
       configured: boolean;
       hint: string;
-      validation: { connected: boolean; available_models_sample: string[] };
+      validation: { connected: boolean; available_models_sample: string[]; error?: string };
     }>("/settings/gemini-key", {
       method: "PUT",
       body: JSON.stringify({ api_key, validate_live }),
@@ -402,6 +488,39 @@ export const echoApi = {
   clearGeminiKey: () =>
     apiFetch<{ configured: boolean }>("/settings/gemini-key", {
       method: "DELETE",
+    }),
+  saveGroqKey: (api_key: string, validate_live = true) =>
+    apiFetch<{
+      configured: boolean;
+      hint: string;
+      validation: { connected: boolean; models?: string[]; error?: string };
+    }>("/settings/groq-key", {
+      method: "PUT",
+      body: JSON.stringify({ api_key, validate_live }),
+    }),
+  clearGroqKey: () =>
+    apiFetch<{ configured: boolean }>("/settings/groq-key", {
+      method: "DELETE",
+    }),
+  listAiProviders: () =>
+    apiFetch<{
+      provider_mode: "auto" | "manual";
+      primary_provider: string;
+      fallback_provider: string;
+      auto_fallback_enabled: boolean;
+      provider_priority: string[];
+      free_tier_notice: string;
+      providers: Record<string, AiProviderStatus>;
+    }>("/ai/providers"),
+  testAiConnection: (provider: "gemini" | "groq" | "ollama" | "local_llm", base_url?: string) =>
+    apiFetch<{
+      provider: string;
+      connected: boolean;
+      models?: string[];
+      error?: string;
+    }>("/ai/test-connection", {
+      method: "POST",
+      body: JSON.stringify({ provider, base_url: base_url || null }),
     }),
   listModels: () =>
     apiFetch<{
@@ -452,6 +571,11 @@ export const echoApi = {
     }),
   listMessages: (conversationId: string) =>
     apiFetch<ChatMessage[]>(`/conversations/${conversationId}/messages`),
+  renameConversation: (conversationId: string, title: string) =>
+    apiFetch<Conversation>(`/conversations/${conversationId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+    }),
   deleteConversation: (conversationId: string) =>
     apiFetch(`/conversations/${conversationId}`, { method: "DELETE" }),
 
@@ -460,10 +584,12 @@ export const echoApi = {
     payload: {
       content: string;
       surface?: string;
+      provider?: string | null;
       model?: string | null;
       attachment_ids?: string[];
       project_id?: string | null;
       include_memory?: boolean;
+      web_search?: boolean;
     },
     handlers: StreamEventHandlers,
     signal?: AbortSignal
@@ -482,46 +608,59 @@ export const echoApi = {
         signal,
       }
     );
+    await consumeSseStream(res, handlers);
+  },
 
-    if (!res.ok || !res.body) {
-      throw new Error(`Streaming request failed (${res.status})`);
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const blocks = buffer.split("\n\n");
-      buffer = blocks.pop() || "";
-
-      for (const block of blocks) {
-        let eventName = "message";
-        let dataLine = "";
-        for (const line of block.split("\n")) {
-          if (line.startsWith("event:")) {
-            eventName = line.slice(6).trim();
-          } else if (line.startsWith("data:")) {
-            dataLine += line.slice(5).trim();
-          }
-        }
-        if (!dataLine) continue;
-        try {
-          const parsed = JSON.parse(dataLine);
-          if (eventName === "meta") handlers.onMeta?.(parsed);
-          else if (eventName === "state") handlers.onState?.(parsed.animation_state);
-          else if (eventName === "token") handlers.onToken?.(parsed.text || "");
-          else if (eventName === "tool_event") handlers.onToolEvent?.(parsed);
-          else if (eventName === "done") handlers.onDone?.(parsed);
-          else if (eventName === "error") handlers.onError?.(parsed);
-        } catch {
-          // ignore partial parse
-        }
+  regenerateReply: async (
+    conversationId: string,
+    payload: { provider?: string | null; model?: string | null; web_search?: boolean },
+    handlers: StreamEventHandlers,
+    signal?: AbortSignal
+  ) => {
+    const token = getSessionToken();
+    const res = await fetch(
+      `${getApiBaseUrl()}/api/v1/conversations/${conversationId}/regenerate`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        credentials: "include",
+        body: JSON.stringify(payload),
+        signal,
       }
-    }
+    );
+    await consumeSseStream(res, handlers);
+  },
+
+  editMessageAndResend: async (
+    conversationId: string,
+    messageId: string,
+    payload: {
+      content: string;
+      provider?: string | null;
+      model?: string | null;
+      web_search?: boolean;
+    },
+    handlers: StreamEventHandlers,
+    signal?: AbortSignal
+  ) => {
+    const token = getSessionToken();
+    const res = await fetch(
+      `${getApiBaseUrl()}/api/v1/conversations/${conversationId}/messages/${messageId}/edit`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        credentials: "include",
+        body: JSON.stringify(payload),
+        signal,
+      }
+    );
+    await consumeSseStream(res, handlers);
   },
 
   submitFeedback: (payload: {

@@ -102,6 +102,15 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 _USER_SETTINGS_NEW_COLUMNS = [
     ("ai_provider", "VARCHAR(32) NOT NULL DEFAULT 'gemini'"),
+    ("provider_mode", "VARCHAR(16) NOT NULL DEFAULT 'auto'"),
+    ("fallback_provider", "VARCHAR(32) NOT NULL DEFAULT 'groq'"),
+    ("provider_priority_json", "TEXT NOT NULL DEFAULT '[\"gemini\",\"groq\",\"ollama\"]'"),
+    ("encrypted_groq_api_key", "TEXT"),
+    ("groq_key_hint", "VARCHAR(32)"),
+    ("preferred_groq_model", "VARCHAR(96)"),
+    ("ollama_base_url", "VARCHAR(255) NOT NULL DEFAULT 'http://localhost:11434'"),
+    ("ollama_model", "VARCHAR(120)"),
+    ("auto_fallback_enabled", "BOOLEAN NOT NULL DEFAULT 1"),
     ("local_llm_base_url", "VARCHAR(255)"),
     ("local_llm_model", "VARCHAR(120)"),
     ("echo_mode", "VARCHAR(32) NOT NULL DEFAULT 'auto'"),

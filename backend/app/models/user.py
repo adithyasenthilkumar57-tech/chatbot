@@ -74,8 +74,21 @@ class UserSettings(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     gemini_key_hint: Mapped[str | None] = mapped_column(String(32), nullable=True)
     preferred_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
-    # Modular AI Provider & Operational Mode Preferences
+    # Modular AI Provider, Groq, Ollama & Operational Mode Preferences
     ai_provider: Mapped[str] = mapped_column(String(32), default="gemini", nullable=False)
+    provider_mode: Mapped[str] = mapped_column(String(16), default="auto", nullable=False)
+    fallback_provider: Mapped[str] = mapped_column(String(32), default="groq", nullable=False)
+    provider_priority_json: Mapped[list] = mapped_column(
+        JSON, default=lambda: ["gemini", "groq", "ollama"], nullable=False
+    )
+    encrypted_groq_api_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    groq_key_hint: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    preferred_groq_model: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    ollama_base_url: Mapped[str] = mapped_column(
+        String(255), default="http://localhost:11434", nullable=False
+    )
+    ollama_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    auto_fallback_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     local_llm_base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     local_llm_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
     echo_mode: Mapped[str] = mapped_column(String(32), default="auto", nullable=False)

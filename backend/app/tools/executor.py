@@ -31,6 +31,7 @@ from app.models.governance import ActionApproval, ToolExecution
 from app.models.productivity import Project, Reminder, Task
 from app.permissions.engine import ALLOWLISTED_TOOLS, evaluate_tool_permission
 from app.services.audit import record_audit
+from app.tools.web_search import search_web_sources
 
 
 def _user_sandbox_dir(user_id: str) -> Path:
@@ -151,6 +152,9 @@ async def _run_tool_logic(
 
     if tool_name == "fetch_webpage_text":
         return await fetch_webpage_summary_text(str(args.get("url", "")))
+
+    if tool_name == "web_search":
+        return await search_web_sources(str(args.get("query", "")))
 
     if tool_name == "create_task":
         title = str(args.get("title", "")).strip()

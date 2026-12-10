@@ -226,6 +226,17 @@ def get_gemini_tool_declarations() -> list[types.Tool]:
             },
         ),
         types.FunctionDeclaration(
+            name="web_search",
+            description="Search the live web for recent news, documentation, current prices, or facts with cited URLs.",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Concise web search query"}
+                },
+                "required": ["query"],
+            },
+        ),
+        types.FunctionDeclaration(
             name="set_system_volume",
             description="Adjust Windows master speaker volume up, down, or mute (requires approval).",
             parameters_json_schema={

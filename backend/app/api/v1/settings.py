@@ -5,8 +5,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.client import GeminiClientService, resolve_user_gemini_key
+from app.ai.groq_client import GroqClientService, resolve_user_groq_key
 from app.ai.models_registry import get_supported_models
 from app.ai.modes import ECHO_MODES
+from app.ai.ollama_client import check_ollama_status
+from app.ai.provider_manager import get_ai_providers_status
 from app.ai.providers import check_openai_compatible_health
 from app.api.deps import get_current_user
 from app.core.security import encrypt_secret, mask_api_key
@@ -14,7 +17,9 @@ from app.database.session import get_db
 from app.models.governance import Integration
 from app.models.user import User, UserProfile, UserSettings
 from app.schemas.all import (
+    AiConnectionTestRequest,
     GeminiKeyUpdateRequest,
+    GroqKeyUpdateRequest,
     LocalLlmTestRequest,
     UserProfileOut,
     UserProfileUpdate,
@@ -47,7 +52,8 @@ async def update_profile(
     return UserProfileOut.model_validate(profile)
 
 
-def _serialize_settings(row: UserSettings, key_info) -> UserSettingsOut:
+def serialize_user_settings(row: UserSettings, key_info, groq_info) -> UserSettingsOut:
+    priority = row.provider_priority_json if isinstance(row.provider_priority_json, list) else ["gemini", "groq", "ollama"]
     return UserSettingsOut(
         theme=row.theme,
         companion_enabled=row.companion_enabled,
@@ -69,6 +75,16 @@ def _serialize_settings(row: UserSettings, key_info) -> UserSettingsOut:
         gemini_key_source=key_info.source,
         preferred_model=row.preferred_model,
         ai_provider=row.ai_provider,
+        provider_mode=row.provider_mode,
+        fallback_provider=row.fallback_provider,
+        provider_priority_json=priority,
+        groq_key_configured=bool(groq_info.api_key),
+        groq_key_hint=groq_info.hint,
+        groq_key_source=groq_info.source,
+        preferred_groq_model=row.preferred_groq_model,
+        ollama_base_url=row.ollama_base_url,
+        ollama_model=row.ollama_model,
+        auto_fallback_enabled=row.auto_fallback_enabled,
         local_llm_base_url=row.local_llm_base_url,
         local_llm_model=row.local_llm_model,
         echo_mode=row.echo_mode,
@@ -80,7 +96,8 @@ def _serialize_settings(row: UserSettings, key_info) -> UserSettingsOut:
 async def get_settings_route(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     row = (await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))).scalar_one()
     key_info = await resolve_user_gemini_key(db, user.id)
-    return _serialize_settings(row, key_info)
+    groq_info = await resolve_user_groq_key(db, user.id)
+    return serialize_user_settings(row, key_info, groq_info)
 
 
 @router.patch("/settings", response_model=UserSettingsOut)
@@ -105,7 +122,8 @@ async def update_settings_route(
     await db.commit()
     await db.refresh(row)
     key_info = await resolve_user_gemini_key(db, user.id)
-    return _serialize_settings(row, key_info)
+    groq_info = await resolve_user_groq_key(db, user.id)
+    return serialize_user_settings(row, key_info, groq_info)
 
 
 @router.post("/settings/test-local-llm")
@@ -198,6 +216,111 @@ async def clear_gemini_key(user: User = Depends(get_current_user), db: AsyncSess
     )
     await db.commit()
     return {"configured": False}
+
+
+@router.put("/settings/groq-key")
+async def save_groq_key(
+    payload: GroqKeyUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    raw_key = payload.api_key.strip()
+    if raw_key in {"your_key_here", "YOUR_NEW_GROQ_API_KEY", "REPLACE_ME"}:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please provide a valid Groq API key.",
+        )
+
+    validation = {"connected": False}
+    if payload.validate_live:
+        validation = await GroqClientService(raw_key).validate_connection()
+        if not validation.get("connected"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Groq API validation failed: {validation.get('error', 'Unauthorized key')}",
+            )
+
+    row = (await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))).scalar_one()
+    row.encrypted_groq_api_key = encrypt_secret(raw_key)
+    row.groq_key_hint = mask_api_key(raw_key)
+    await record_audit(
+        db,
+        user_id=user.id,
+        event_type="groq_key_updated",
+        resource_type="user_settings",
+        resource_id=row.id,
+        details={"hint": row.groq_key_hint, "validated_live": payload.validate_live},
+    )
+    await db.commit()
+    return {"configured": True, "hint": row.groq_key_hint, "validation": validation}
+
+
+@router.delete("/settings/groq-key")
+async def clear_groq_key(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    row = (await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))).scalar_one()
+    row.encrypted_groq_api_key = None
+    row.groq_key_hint = None
+    await record_audit(
+        db,
+        user_id=user.id,
+        event_type="groq_key_removed",
+        resource_type="user_settings",
+        resource_id=row.id,
+    )
+    await db.commit()
+    return {"configured": False}
+
+
+@router.get("/ai/providers")
+async def list_ai_providers(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await get_ai_providers_status(db, user.id)
+
+
+@router.get("/ai/models")
+async def list_all_ai_models(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await get_ai_providers_status(db, user.id)
+
+
+@router.post("/ai/test-connection")
+async def test_ai_provider_connection(
+    payload: AiConnectionTestRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if payload.provider == "gemini":
+        key = payload.api_key.strip() if payload.api_key else (await resolve_user_gemini_key(db, user.id)).api_key
+        if not key:
+            return {"provider": "gemini", "connected": False, "error": "GEMINI_API_KEY is not configured."}
+        try:
+            res = await GeminiClientService(key).validate_connection()
+            return {"provider": "gemini", **res}
+        except Exception as exc:
+            return {"provider": "gemini", "connected": False, "error": f"{type(exc).__name__}: {exc}"}
+
+    if payload.provider == "groq":
+        key = payload.api_key.strip() if payload.api_key else (await resolve_user_groq_key(db, user.id)).api_key
+        if not key:
+            return {"provider": "groq", "connected": False, "error": "GROQ_API_KEY is not configured."}
+        res = await GroqClientService(key).validate_connection()
+        return {"provider": "groq", **res}
+
+    if payload.provider == "ollama":
+        row = (await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))).scalar_one_or_none()
+        url = (payload.base_url or (row.ollama_base_url if row else None) or "http://localhost:11434").strip()
+        res = await check_ollama_status(url)
+        return {"provider": "ollama", **res}
+
+    url = (payload.base_url or "").strip()
+    if not url:
+        return {"provider": "local_llm", "connected": False, "error": "Base URL is required."}
+    res = await check_openai_compatible_health(url)
+    return {"provider": "local_llm", **res}
 
 
 @router.get("/models")

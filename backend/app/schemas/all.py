@@ -59,6 +59,16 @@ class UserSettingsOut(BaseModel):
     gemini_key_source: str = "none"
     preferred_model: str | None = None
     ai_provider: str = "gemini"
+    provider_mode: str = "auto"
+    fallback_provider: str = "groq"
+    provider_priority_json: list[str] = ["gemini", "groq", "ollama"]
+    groq_key_configured: bool = False
+    groq_key_hint: str | None = None
+    groq_key_source: str = "none"
+    preferred_groq_model: str | None = None
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str | None = None
+    auto_fallback_enabled: bool = True
     local_llm_base_url: str | None = None
     local_llm_model: str | None = None
     echo_mode: str = "auto"
@@ -82,7 +92,14 @@ class UserSettingsUpdate(BaseModel):
     operation_mode: Literal["observe", "assist", "execute"] | None = None
     memory_paused: bool | None = None
     preferred_model: str | None = Field(default=None, max_length=64)
-    ai_provider: Literal["gemini", "local_llm", "custom_finetuned"] | None = None
+    ai_provider: Literal["gemini", "groq", "ollama", "local_llm", "custom_finetuned"] | None = None
+    provider_mode: Literal["auto", "manual"] | None = None
+    fallback_provider: Literal["gemini", "groq", "ollama", "none"] | None = None
+    provider_priority_json: list[Literal["gemini", "groq", "ollama"]] | None = None
+    preferred_groq_model: str | None = Field(default=None, max_length=96)
+    ollama_base_url: str | None = Field(default=None, max_length=255)
+    ollama_model: str | None = Field(default=None, max_length=120)
+    auto_fallback_enabled: bool | None = None
     local_llm_base_url: str | None = Field(default=None, max_length=255)
     local_llm_model: str | None = Field(default=None, max_length=128)
     echo_mode: Literal[
@@ -92,6 +109,11 @@ class UserSettingsUpdate(BaseModel):
 
 
 class GeminiKeyUpdateRequest(BaseModel):
+    api_key: str = Field(min_length=10, max_length=256)
+    validate_live: bool = True
+
+
+class GroqKeyUpdateRequest(BaseModel):
     api_key: str = Field(min_length=10, max_length=256)
     validate_live: bool = True
 
@@ -203,10 +225,39 @@ class MessageOut(BaseModel):
 class ChatSendRequest(BaseModel):
     content: str = Field(min_length=1, max_length=24000)
     surface: Literal["workspace", "mini", "floating", "voice"] = "workspace"
-    model: str | None = Field(default=None, max_length=80)
+    provider: Literal["auto", "gemini", "groq", "ollama", "local_llm", "custom_finetuned"] | None = None
+    model: str | None = Field(default=None, max_length=96)
     attachment_ids: list[str] = Field(default_factory=list)
     project_id: str | None = None
     include_memory: bool = True
+    web_search: bool = False
+
+
+class DirectChatRequest(ChatSendRequest):
+    conversation_id: str | None = None
+
+
+class ConversationUpdateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+class EditMessageRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=24000)
+    provider: Literal["auto", "gemini", "groq", "ollama", "local_llm", "custom_finetuned"] | None = None
+    model: str | None = Field(default=None, max_length=96)
+    web_search: bool = False
+
+
+class RegenerateRequest(BaseModel):
+    provider: Literal["auto", "gemini", "groq", "ollama", "local_llm", "custom_finetuned"] | None = None
+    model: str | None = Field(default=None, max_length=96)
+    web_search: bool = False
+
+
+class AiConnectionTestRequest(BaseModel):
+    provider: Literal["gemini", "groq", "ollama", "local_llm"]
+    api_key: str | None = Field(default=None, max_length=256)
+    base_url: str | None = Field(default=None, max_length=255)
 
 
 class FeedbackCreate(BaseModel):

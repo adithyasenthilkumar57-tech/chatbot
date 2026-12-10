@@ -47,6 +47,19 @@ class Settings(BaseSettings):
     gemini_embedding_model: str = "gemini-embedding-001"
     gemini_timeout_seconds: int = 45
 
+    # Groq API & Multi-Provider Routing (strictly backend-only; free-tier first)
+    groq_api_key: str | None = Field(default=None, alias="GROQ_API_KEY")
+    groq_model: str = Field(default="llama-3.3-70b-versatile", alias="GROQ_MODEL")
+    ai_provider_mode: Literal["auto", "manual"] = Field(default="auto", alias="AI_PROVIDER_MODE")
+    ai_primary_provider: Literal["gemini", "groq", "ollama", "local_llm", "custom_finetuned"] = Field(
+        default="gemini", alias="AI_PRIMARY_PROVIDER"
+    )
+    ai_fallback_provider: Literal["gemini", "groq", "ollama", "none"] = Field(
+        default="groq", alias="AI_FALLBACK_PROVIDER"
+    )
+    ollama_base_url: str = Field(default="http://localhost:11434", alias="OLLAMA_BASE_URL")
+    ollama_model: str | None = Field(default=None, alias="OLLAMA_MODEL")
+
     # Security & Auth
     echo_jwt_secret: str = "echo-dev-insecure-jwt-secret-replace-before-prod-32bytes"
     echo_encryption_key: str = "echo-dev-insecure-enc-secret-replace-before-prod-32bytes"
@@ -65,13 +78,20 @@ class Settings(BaseSettings):
     echo_max_upload_mb: int = 25
     echo_rate_limit_per_minute: int = 90
 
-    @field_validator("gemini_api_key", "google_api_key", mode="before")
+    @field_validator("gemini_api_key", "google_api_key", "groq_api_key", mode="before")
     @classmethod
     def _clean_placeholder_key(cls, value: str | None) -> str | None:
         if value is None:
             return None
         cleaned = value.strip()
-        if not cleaned or cleaned in {"your_key_here", "REPLACE_ME", "none", "null"}:
+        if not cleaned or cleaned in {
+            "your_key_here",
+            "YOUR_NEW_GROQ_API_KEY",
+            "YOUR_GROQ_API_KEY",
+            "REPLACE_ME",
+            "none",
+            "null",
+        }:
             return None
         return cleaned
 
@@ -79,6 +99,11 @@ class Settings(BaseSettings):
     def active_gemini_api_key(self) -> str | None:
         """Return the configured server-level Gemini API key if valid."""
         return self.gemini_api_key or self.google_api_key
+
+    @property
+    def active_groq_api_key(self) -> str | None:
+        """Return the configured server-level Groq API key if valid."""
+        return self.groq_api_key
 
     @property
     def cors_origins_list(self) -> list[str]:

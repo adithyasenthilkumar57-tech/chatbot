@@ -87,6 +87,14 @@ ALLOWLISTED_TOOLS: dict[str, ToolPolicy] = {
         risk_level="low",
         always_requires_confirmation=False,
     ),
+    "web_search": ToolPolicy(
+        name="web_search",
+        description="Search live web sources and return cited URLs for current information.",
+        required_mode="observe",
+        required_scope=None,
+        risk_level="low",
+        always_requires_confirmation=False,
+    ),
     "create_task": ToolPolicy(
         name="create_task",
         description="Create a productivity task in ECHO's task list.",
