@@ -499,7 +499,14 @@ async def stream_conversation_reply(
                 continue
             break
         except Exception as exc:
-            err_str = redact_secrets(str(exc)) or type(exc).__name__
+            raw_err = redact_secrets(str(exc)) or type(exc).__name__
+            if "11001" in raw_err or "getaddrinfo" in raw_err.lower():
+                err_str = (
+                    f"DNS/Network error resolving {provider_name} host ({raw_err}). "
+                    "Check internet/VPN/DNS, or restart 'npm run dev' in a fresh terminal if an old proxy env var expired."
+                )
+            else:
+                err_str = raw_err
             provider_failures.append(
                 {"provider": provider_name, "category": "transient", "message": err_str}
             )

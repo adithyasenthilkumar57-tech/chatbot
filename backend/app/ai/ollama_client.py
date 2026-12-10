@@ -1,4 +1,4 @@
-"""Local Ollama adapter: honest installation/service detection, local model enumeration, and free local inference."""
+"""Local Ollama adapter: fast Windows IPv4 loopback detection, model list, and free local inference."""
 
 from collections.abc import AsyncIterator
 from typing import Any
@@ -7,13 +7,19 @@ import httpx
 from app.ai.providers import stream_openai_compatible
 
 
-async def check_ollama_status(base_url: str = "http://localhost:11434") -> dict[str, Any]:
-    """Detect whether Ollama is running locally and list installed models. Never fabricates availability."""
+def _prefer_ipv4_loopback(base_url: str) -> str:
     clean = base_url.rstrip("/")
     if clean.endswith("/v1"):
         clean = clean[:-3]
+    # On Windows, 'localhost' often stalls trying IPv6 ::1 before IPv4 127.0.0.1
+    return clean.replace("://localhost", "://127.0.0.1")
+
+
+async def check_ollama_status(base_url: str = "http://localhost:11434") -> dict[str, Any]:
+    """Detect whether Ollama is running locally and list installed models. Never fabricates availability."""
+    clean = _prefer_ipv4_loopback(base_url)
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(2.0, connect=0.6), trust_env=False) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(1.5, connect=0.5), trust_env=False) as client:
             resp = await client.get(f"{clean}/api/tags")
             if resp.status_code != 200:
                 return {
@@ -32,14 +38,14 @@ async def check_ollama_status(base_url: str = "http://localhost:11434") -> dict[
                 "connected": True,
                 "base_url": clean,
                 "models": models,
-                "error": None if models else "Ollama is running, but no local models are installed (run: ollama pull llama3.2).",
+                "error": None if models else "Ollama is running, but no models are installed (run: ollama pull llama3.2).",
             }
     except Exception as exc:
         return {
             "connected": False,
             "base_url": clean,
             "models": [],
-            "error": f"Ollama not reachable at {clean} ({type(exc).__name__}). Start Ollama to enable local fallback.",
+            "error": f"Ollama is not running at {clean} ({type(exc).__name__}). Start Ollama (`ollama serve`) for free offline fallback.",
         }
 
 
@@ -52,8 +58,8 @@ async def stream_ollama_chat(
     timeout_seconds: int = 90,
 ) -> AsyncIterator[str]:
     """Stream completions from local Ollama OpenAI-compatible endpoint."""
-    clean = base_url.rstrip("/")
-    v1_url = clean if clean.endswith("/v1") else f"{clean}/v1"
+    clean = _prefer_ipv4_loopback(base_url)
+    v1_url = f"{clean}/v1"
     async for chunk in stream_openai_compatible(
         base_url=v1_url,
         model=model,

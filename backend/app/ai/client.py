@@ -56,7 +56,7 @@ def _is_retryable_genai_error(exc: BaseException) -> bool:
     if isinstance(exc, APIError):
         code = getattr(exc, "code", None)
         return code in {429, 500, 502, 503, 504}
-    return isinstance(exc, TimeoutError)
+    return isinstance(exc, (TimeoutError, OSError))
 
 
 class GeminiClientService:
@@ -100,11 +100,26 @@ class GeminiClientService:
         contents: list[types.Content] | str,
         config: types.GenerateContentConfig,
     ) -> AsyncIterator[types.GenerateContentResponse]:
-        stream = await self.client.aio.models.generate_content_stream(
-            model=model,
-            contents=contents,
-            config=config,
-        )
+        last_exc: Exception | None = None
+        stream = None
+        for attempt in range(2):
+            try:
+                stream = await self.client.aio.models.generate_content_stream(
+                    model=model,
+                    contents=contents,
+                    config=config,
+                )
+                last_exc = None
+                break
+            except Exception as exc:
+                last_exc = exc
+                if attempt == 0 and _is_retryable_genai_error(exc):
+                    import asyncio
+                    await asyncio.sleep(0.5)
+                    continue
+                raise
+        if last_exc is not None or stream is None:
+            raise last_exc or RuntimeError("Failed to open Gemini stream.")
         async for chunk in stream:
             yield chunk
 
