@@ -15,6 +15,8 @@
   /* Navigation Rail */
   --echo-sidebar-bg: #0d0e12;
   --echo-sidebar-surface: #171a22;
+  --echo-sidebar-hover: rgba(255, 255, 255, 0.05);
+  --echo-sidebar-input: rgba(255, 255, 255, 0.04);
   --echo-sidebar-fg: #f3f4f6;
   --echo-sidebar-muted: #8b92a1;
   --echo-sidebar-border: rgba(255, 255, 255, 0.07);
@@ -48,11 +50,13 @@
   --echo-border: rgba(15, 23, 42, 0.09);
   --echo-border-strong: rgba(15, 23, 42, 0.18);
 
-  --echo-sidebar-bg: #0f1117;
-  --echo-sidebar-surface: #1a1d26;
-  --echo-sidebar-fg: #f1f5f9;
-  --echo-sidebar-muted: #94a3b8;
-  --echo-sidebar-border: rgba(255, 255, 255, 0.08);
+  --echo-sidebar-bg: #f1f5f9;
+  --echo-sidebar-surface: #ffffff;
+  --echo-sidebar-hover: rgba(15, 23, 42, 0.05);
+  --echo-sidebar-input: #ffffff;
+  --echo-sidebar-fg: #0f172a;
+  --echo-sidebar-muted: #64748b;
+  --echo-sidebar-border: rgba(15, 23, 42, 0.09);
 
   --echo-accent: #0284c7;
   --echo-accent-hover: #0369a1;

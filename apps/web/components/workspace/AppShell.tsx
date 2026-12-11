@@ -218,8 +218,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           className="flex items-center gap-2.5 min-w-0"
           title="ECHO Assistant"
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-sky-400/35 bg-[#121722] text-sky-400">
-            <span className="h-2.5 w-2.5 rounded-full bg-sky-400" />
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--echo-accent)]/40 bg-[var(--echo-sidebar-surface)] text-[var(--echo-accent)]">
+            <span className="h-2.5 w-2.5 rounded-full bg-[var(--echo-accent)]" />
           </div>
           {!isCollapsed && (
             <div className="min-w-0">
@@ -238,7 +238,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             type="button"
             onClick={() => setSidebarCollapsed(true)}
             title="Collapse sidebar"
-            className="rounded-md p-1.5 text-[var(--echo-sidebar-muted)] hover:bg-white/[0.06] hover:text-white cursor-pointer"
+            className="rounded-md p-1.5 text-[var(--echo-sidebar-muted)] hover:bg-[var(--echo-sidebar-hover)] hover:text-[var(--echo-sidebar-fg)] cursor-pointer"
           >
             <PanelLeftClose className="h-4 w-4" />
           </button>
@@ -248,7 +248,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={() => setMobileDrawerOpen(false)}
-            className="rounded-md p-1.5 text-[var(--echo-sidebar-muted)] hover:bg-white/[0.06] hover:text-white cursor-pointer"
+            className="rounded-md p-1.5 text-[var(--echo-sidebar-muted)] hover:bg-[var(--echo-sidebar-hover)] hover:text-[var(--echo-sidebar-fg)] cursor-pointer"
             aria-label="Close drawer"
           >
             <X className="h-4 w-4" />
@@ -263,7 +263,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             type="button"
             onClick={() => setSidebarCollapsed(false)}
             title="Expand sidebar"
-            className="flex h-9 w-full items-center justify-center rounded-md text-[var(--echo-sidebar-muted)] hover:bg-white/[0.06] hover:text-white cursor-pointer"
+            className="flex h-9 w-full items-center justify-center rounded-md text-[var(--echo-sidebar-muted)] hover:bg-[var(--echo-sidebar-hover)] hover:text-[var(--echo-sidebar-fg)] cursor-pointer"
           >
             <PanelLeftOpen className="h-4 w-4" />
           </button>
@@ -287,7 +287,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               value={historySearch}
               onChange={(e) => setHistorySearch(e.target.value)}
               placeholder="Search conversations..."
-              className="h-8 w-full rounded-md border border-[var(--echo-sidebar-border)] bg-white/[0.03] pl-8 pr-2.5 text-xs text-[var(--echo-sidebar-fg)] placeholder:text-[var(--echo-sidebar-muted)] focus:outline-none focus:border-sky-400/50"
+              className="h-8 w-full rounded-md border border-[var(--echo-sidebar-border)] bg-[var(--echo-sidebar-input)] pl-8 pr-2.5 text-xs text-[var(--echo-sidebar-fg)] placeholder:text-[var(--echo-sidebar-muted)] focus:outline-none focus:border-[var(--echo-accent)]"
             />
           </div>
         )}
@@ -321,8 +321,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       className={cn(
                         "group flex items-center justify-between gap-1.5 rounded-md px-2 py-1.5 text-xs cursor-pointer transition-colors",
                         selected
-                          ? "bg-[var(--echo-sidebar-surface)] text-white font-medium"
-                          : "text-[var(--echo-sidebar-muted)] hover:bg-white/[0.04] hover:text-[var(--echo-sidebar-fg)]"
+                          ? "bg-[var(--echo-sidebar-surface)] text-[var(--echo-sidebar-fg)] font-medium shadow-xs"
+                          : "text-[var(--echo-sidebar-muted)] hover:bg-[var(--echo-sidebar-hover)] hover:text-[var(--echo-sidebar-fg)]"
                       )}
                     >
                       <span className="truncate">{c.title}</span>
@@ -335,7 +335,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           await refreshAll();
                         }}
                         title="Delete conversation"
-                        className="opacity-0 group-hover:opacity-100 text-[var(--echo-sidebar-muted)] hover:text-rose-400 cursor-pointer shrink-0"
+                        className="opacity-0 group-hover:opacity-100 text-[var(--echo-sidebar-muted)] hover:text-[var(--echo-danger)] cursor-pointer shrink-0"
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>
@@ -369,8 +369,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       "group relative flex items-center rounded-md py-2 text-[13px] font-medium transition-colors",
                       isCollapsed ? "justify-center px-2" : "gap-2.5 px-2.5",
                       active
-                        ? "bg-[var(--echo-sidebar-surface)] text-[var(--echo-sidebar-fg)]"
-                        : "text-[var(--echo-sidebar-muted)] hover:text-[var(--echo-sidebar-fg)] hover:bg-white/[0.04]"
+                        ? "bg-[var(--echo-sidebar-surface)] text-[var(--echo-sidebar-fg)] shadow-xs"
+                        : "text-[var(--echo-sidebar-muted)] hover:text-[var(--echo-sidebar-fg)] hover:bg-[var(--echo-sidebar-hover)]"
                     )}
                   >
                     {active && (
@@ -406,20 +406,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="flex items-center justify-between px-1 hover:opacity-90"
             >
               <span className="text-[var(--echo-sidebar-muted)]">Desktop Agent</span>
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5 text-[11px] font-medium",
+                desktopAgentStatus?.connected ? "text-[var(--echo-success)]" : "text-[var(--echo-warning)]"
+              )}
+            >
               <span
                 className={cn(
-                  "inline-flex items-center gap-1.5 text-[11px] font-medium",
-                  desktopAgentStatus?.connected ? "text-emerald-400" : "text-amber-400"
+                  "h-1.5 w-1.5 rounded-full",
+                  desktopAgentStatus?.connected ? "bg-[var(--echo-success)]" : "bg-[var(--echo-warning)]"
                 )}
-              >
-                <span
-                  className={cn(
-                    "h-1.5 w-1.5 rounded-full",
-                    desktopAgentStatus?.connected ? "bg-emerald-400" : "bg-amber-400"
-                  )}
-                />
-                {desktopAgentStatus?.connected ? "Connected" : "Offline"}
-              </span>
+              />
+              {desktopAgentStatus?.connected ? "Connected" : "Offline"}
+            </span>
             </Link>
           </>
         )}
@@ -440,7 +440,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={toggleTheme}
               title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-              className="rounded p-1.5 text-[var(--echo-sidebar-muted)] hover:bg-white/[0.06] hover:text-white cursor-pointer"
+              className="rounded p-1.5 text-[var(--echo-sidebar-muted)] hover:bg-[var(--echo-sidebar-hover)] hover:text-[var(--echo-sidebar-fg)] cursor-pointer"
             >
               {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
             </button>
@@ -448,7 +448,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={logout}
               title="Sign out"
-              className="rounded p-1.5 text-[var(--echo-sidebar-muted)] hover:bg-white/[0.06] hover:text-white cursor-pointer"
+              className="rounded p-1.5 text-[var(--echo-sidebar-muted)] hover:bg-[var(--echo-sidebar-hover)] hover:text-[var(--echo-sidebar-fg)] cursor-pointer"
             >
               <LogOut className="h-3.5 w-3.5" />
             </button>
@@ -486,7 +486,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 className={cn(
                   "py-2 font-medium border-b-2 transition-colors cursor-pointer",
                   drawerTab === "nav"
-                    ? "border-[var(--echo-accent)] text-white"
+                    ? "border-[var(--echo-accent)] text-[var(--echo-sidebar-fg)]"
                     : "border-transparent text-[var(--echo-sidebar-muted)]"
                 )}
               >
@@ -498,7 +498,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 className={cn(
                   "py-2 font-medium border-b-2 transition-colors cursor-pointer",
                   drawerTab === "history"
-                    ? "border-[var(--echo-accent)] text-white"
+                    ? "border-[var(--echo-accent)] text-[var(--echo-sidebar-fg)]"
                     : "border-transparent text-[var(--echo-sidebar-muted)]"
                 )}
               >
@@ -586,13 +586,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {!keyboardOpen && (
           <nav
             aria-label="Mobile quick navigation"
-            className="lg:hidden shrink-0 grid grid-cols-5 border-t border-[var(--echo-border)] bg-[var(--echo-sidebar-bg)] text-[var(--echo-sidebar-muted)] pb-[env(safe-area-inset-bottom)]"
+            className="lg:hidden shrink-0 grid grid-cols-5 border-t border-[var(--echo-sidebar-border)] bg-[var(--echo-sidebar-bg)] text-[var(--echo-sidebar-muted)] pb-[env(safe-area-inset-bottom)]"
           >
             <Link
               href="/chat"
               className={cn(
                 "flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium min-h-[52px]",
-                pathname === "/chat" ? "text-[var(--echo-accent)]" : "hover:text-white"
+                pathname === "/chat" ? "text-[var(--echo-accent)]" : "hover:text-[var(--echo-sidebar-fg)]"
               )}
             >
               <MessageSquare className="h-4 w-4" />
@@ -604,7 +604,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 setDrawerTab("history");
                 setMobileDrawerOpen(true);
               }}
-              className="flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium min-h-[52px] hover:text-white cursor-pointer"
+              className="flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium min-h-[52px] hover:text-[var(--echo-sidebar-fg)] cursor-pointer"
             >
               <History className="h-4 w-4" />
               <span>History</span>
@@ -613,7 +613,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               href="/voice"
               className={cn(
                 "flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium min-h-[52px]",
-                pathname === "/voice" ? "text-[var(--echo-accent)]" : "hover:text-white"
+                pathname === "/voice" ? "text-[var(--echo-accent)]" : "hover:text-[var(--echo-sidebar-fg)]"
               )}
             >
               <AudioLines className="h-4 w-4" />
@@ -623,7 +623,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               href="/computer"
               className={cn(
                 "flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium min-h-[52px]",
-                pathname === "/computer" ? "text-[var(--echo-accent)]" : "hover:text-white"
+                pathname === "/computer" ? "text-[var(--echo-accent)]" : "hover:text-[var(--echo-sidebar-fg)]"
               )}
             >
               <Cpu className="h-4 w-4" />
@@ -633,7 +633,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               href="/settings"
               className={cn(
                 "flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium min-h-[52px]",
-                pathname === "/settings" ? "text-[var(--echo-accent)]" : "hover:text-white"
+                pathname === "/settings" ? "text-[var(--echo-accent)]" : "hover:text-[var(--echo-sidebar-fg)]"
               )}
             >
               <Settings className="h-4 w-4" />
