@@ -14,8 +14,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" data-theme="light" className="h-full antialiased">
-      <body className="min-h-full flex flex-col">
+    <html lang="en" data-theme="light" suppressHydrationWarning className="h-full antialiased">
+      <body suppressHydrationWarning className="min-h-full flex flex-col">
         <EchoProvider>
           <AppShell>{children}</AppShell>
         </EchoProvider>
