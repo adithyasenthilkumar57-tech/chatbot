@@ -5,7 +5,7 @@ import { FolderKanban, Plus, Trash2 } from "lucide-react";
 import { echoApi, ProjectItem } from "@/services/api";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui/primitives";
 
-const COLORS = ["#c85a32", "#1f7a56", "#b86f14", "#475569", "#181715"];
+const COLORS = ["#38bdf8", "#6366f1", "#22c55e", "#f59e0b", "#94a3b8"];
 
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<ProjectItem[]>([]);

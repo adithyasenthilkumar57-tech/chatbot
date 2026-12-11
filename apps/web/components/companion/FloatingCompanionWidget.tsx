@@ -160,7 +160,7 @@ export function FloatingCompanionWidget({
           preference={activePreference}
           state={paused ? "SLEEPING" : animationState}
           speakingAmplitude={speakingAmplitude}
-          size={136}
+          size={112}
           showStateBadge={false}
         />
 

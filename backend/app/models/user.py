@@ -45,7 +45,7 @@ class UserSettings(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     user_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False
     )
-    theme: Mapped[str] = mapped_column(String(16), default="light", nullable=False)
+    theme: Mapped[str] = mapped_column(String(16), default="dark", nullable=False)
 
     # Desktop Companion preferences
     companion_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

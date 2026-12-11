@@ -266,13 +266,13 @@ export function MarkdownMessage({ content }: { content: string }) {
           return (
             <div
               key={i}
-              className="my-2.5 overflow-hidden rounded-lg border border-black/15 bg-[#161719] text-[#EAE7E0]"
+              className="my-2.5 overflow-hidden rounded-lg border border-[var(--echo-border-strong)] bg-[#0b0d12] text-[#e5e7eb]"
             >
-              <div className="flex items-center justify-between border-b border-white/10 bg-[#1E2023] px-3 py-1.5 text-[11px] text-[#A29E95]">
+              <div className="flex items-center justify-between border-b border-white/10 bg-[#12151d] px-3 py-1.5 text-[11px] text-[#9ca3af]">
                 <span className="font-mono uppercase tracking-wider text-[var(--echo-accent)]">{lang}</span>
                 <CopyCodeButton code={code} />
               </div>
-              <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-[#F2EFE8]">
+              <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-[#f3f4f6]">
                 <code>{code}</code>
               </pre>
             </div>

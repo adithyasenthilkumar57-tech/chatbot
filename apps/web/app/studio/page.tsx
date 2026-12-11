@@ -168,12 +168,12 @@ function StudioInner({
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Character Studio</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">AI Identity &amp; Voice Studio</h1>
           <p className="text-sm text-[var(--echo-fg-muted)]">
-            Customize character identity, 2D/3D renderer, animations, voice, and personality independently of the Gemini brain.
+            Configure ECHO&apos;s 3D/2D core visualization, state animations, voice synthesis, and personality presets.
           </p>
         </div>
-        <Button onClick={handleSave} disabled={saving}>
+        <Button variant="accent" onClick={handleSave} disabled={saving}>
           {savedNotice ? <Check className="h-4 w-4" /> : <Save className="h-4 w-4" />}
           {savedNotice ? "Configuration Saved" : saving ? "Saving..." : "Save Configuration"}
         </Button>
@@ -202,24 +202,21 @@ function StudioInner({
               </div>
               <p className="mt-2 text-xs text-[var(--echo-fg-muted)]">{c.description}</p>
               <div className="mt-3 flex flex-wrap gap-1.5">
-                <Badge tone="success">Official Male ECHO Identity</Badge>
+                <Badge tone="success">Precision Core Entity</Badge>
                 <Badge>{c.renderer_type}</Badge>
               </div>
             </Card>
           );
         })}
 
-        <Card className="overflow-hidden p-4 flex items-center gap-4">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/characters/echo-reference.jpg"
-            alt="ECHO Official Character Reference Sheet"
-            className="h-24 w-36 rounded-md object-cover border border-[var(--echo-border)] shrink-0"
-          />
+        <Card className="p-4 flex items-center gap-4">
+          <div className="flex h-20 w-24 shrink-0 items-center justify-center rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg)]">
+            <span className="h-8 w-8 rounded-full border-2 border-[var(--echo-accent)]/70 bg-sky-500/15" />
+          </div>
           <div className="space-y-1">
-            <div className="text-xs font-semibold text-[var(--echo-accent)]">Authoritative Character Sheet</div>
+            <div className="text-xs font-semibold text-[var(--echo-accent)]">Acoustic Core Architecture</div>
             <p className="text-[11px] text-[var(--echo-fg-muted)] leading-relaxed">
-              Layered dark-navy hair, violet-blue eyes, black futuristic hoodie with electric-blue E emblem, neck headphones &amp; silver pendant.
+              Faceted Three.js neural resonance sphere with orbital state telemetry and lightweight 2D SVG acoustic wave fallback.
             </p>
           </div>
         </Card>
@@ -229,55 +226,55 @@ function StudioInner({
         <Card className="flex items-start gap-3 border-[var(--echo-warning)]/30 bg-amber-500/10 p-4 text-xs">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--echo-warning)]" />
           <div className="space-y-1">
-            <span className="font-semibold text-[var(--echo-fg)]">Intellectual Property & Licensing Notice</span>
+            <span className="font-semibold text-[var(--echo-fg)]">Identity Notice</span>
             <p className="text-[var(--echo-fg-muted)]">{activeCharacter.licensing_notice}</p>
           </div>
         </Card>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
-        {/* Live Character Preview & State Tester */}
+      <div className="grid gap-6 lg:grid-cols-[340px_1fr]">
+        {/* Live Core Preview & State Tester */}
         <Card className="p-6 flex flex-col items-center space-y-5">
           <div className="flex w-full items-center justify-between gap-2 text-xs">
-            <span className="font-medium text-[var(--echo-fg-muted)]">Render Engine</span>
+            <span className="font-medium text-[var(--echo-fg-muted)]">Visual Engine</span>
             <div className="inline-flex rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-subtle)] p-0.5">
-              <button
-                type="button"
-                onClick={() => setAppearance((prev) => ({ ...prev, renderMode: "2d" }))}
-                className={`rounded px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
-                  effectiveRenderMode === "2d"
-                    ? "bg-[var(--echo-ink-btn-bg)] text-[var(--echo-ink-btn-fg)]"
-                    : "text-[var(--echo-fg-muted)] hover:text-[var(--echo-fg)]"
-                }`}
-              >
-                2D Vector
-              </button>
               <button
                 type="button"
                 onClick={() => setAppearance((prev) => ({ ...prev, renderMode: "3d" }))}
                 className={`rounded px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
                   effectiveRenderMode === "3d"
-                    ? "bg-[var(--echo-ink-btn-bg)] text-[var(--echo-ink-btn-fg)]"
+                    ? "bg-[var(--echo-accent)] text-[var(--echo-accent-fg)]"
                     : "text-[var(--echo-fg-muted)] hover:text-[var(--echo-fg)]"
                 }`}
               >
-                3D Three.js
+                3D Core
               </button>
               <button
                 type="button"
-                onClick={() => setAppearance((prev) => ({ ...prev, renderMode: "artwork" }))}
+                onClick={() => setAppearance((prev) => ({ ...prev, renderMode: "2d" }))}
                 className={`rounded px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
-                  effectiveRenderMode === "artwork"
-                    ? "bg-[var(--echo-ink-btn-bg)] text-[var(--echo-ink-btn-fg)]"
+                  effectiveRenderMode === "2d"
+                    ? "bg-[var(--echo-accent)] text-[var(--echo-accent-fg)]"
                     : "text-[var(--echo-fg-muted)] hover:text-[var(--echo-fg)]"
                 }`}
               >
-                Reference
+                2D Wave
+              </button>
+              <button
+                type="button"
+                onClick={() => setAppearance((prev) => ({ ...prev, renderMode: "minimal" }))}
+                className={`rounded px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                  effectiveRenderMode === "minimal" || effectiveRenderMode === "artwork"
+                    ? "bg-[var(--echo-accent)] text-[var(--echo-accent-fg)]"
+                    : "text-[var(--echo-fg-muted)] hover:text-[var(--echo-fg)]"
+                }`}
+              >
+                Minimal
               </button>
             </div>
           </div>
 
-          <div className="w-full rounded-lg bg-[#141517] py-4 flex justify-center border border-black/15">
+          <div className="w-full rounded-lg bg-[var(--echo-bg)] py-4 flex justify-center border border-[var(--echo-border)]">
             <CharacterRenderer
               character={activeCharacter}
               preference={{

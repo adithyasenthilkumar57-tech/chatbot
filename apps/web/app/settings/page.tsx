@@ -412,7 +412,7 @@ function SettingsInner({
           <h2 className="text-sm font-semibold">AI Provider Priority, Models &amp; Workspace Profile</h2>
           <Button size="sm" variant="secondary" onClick={toggleTheme}>
             {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-            {theme === "dark" ? "Hybrid Stone Theme" : "Obsidian Dark Theme"}
+            {theme === "dark" ? "Light Theme" : "Dark Theme"}
           </Button>
         </div>
 

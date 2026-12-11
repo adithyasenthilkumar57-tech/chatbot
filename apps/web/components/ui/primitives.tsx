@@ -40,7 +40,7 @@ export function Button({
     primary:
       "bg-[var(--echo-ink-btn-bg)] text-[var(--echo-ink-btn-fg)] hover:opacity-90 active:translate-y-[0.5px]",
     accent:
-      "bg-[var(--echo-accent)] text-[var(--echo-accent-fg)] hover:bg-[var(--echo-accent-hover)] active:translate-y-[0.5px]",
+      "bg-[var(--echo-accent)] text-[var(--echo-accent-fg)] font-semibold hover:bg-[var(--echo-accent-hover)] active:translate-y-[0.5px]",
     secondary:
       "bg-[var(--echo-bg-subtle)] text-[var(--echo-fg)] border border-[var(--echo-border)] hover:border-[var(--echo-border-strong)]",
     outline:
@@ -52,10 +52,10 @@ export function Button({
   };
 
   const sizes = {
-    sm: "h-8 px-2.5 text-xs rounded-md gap-1.5",
-    md: "h-9 px-3.5 text-sm rounded-md gap-2",
-    lg: "h-10 px-5 text-sm rounded-md gap-2",
-    icon: "h-9 w-9 rounded-md justify-center",
+    sm: "min-h-8 px-2.5 text-xs rounded-md gap-1.5",
+    md: "min-h-9 px-3.5 text-sm rounded-md gap-2",
+    lg: "min-h-10 px-5 text-sm rounded-md gap-2",
+    icon: "h-9 w-9 min-h-9 min-w-9 rounded-md justify-center shrink-0",
   };
 
   return (
@@ -76,6 +76,7 @@ export function Button({
 export type BadgeTone =
   | "default"
   | "accent"
+  | "indigo"
   | "success"
   | "warning"
   | "danger"
@@ -92,16 +93,19 @@ export function Badge({
   className?: string;
   children: React.ReactNode;
 }) {
-  const normalizedTone: "default" | "accent" | "success" | "warning" | "danger" =
-    tone === "violet" || tone === "blue"
+  const normalizedTone: "default" | "accent" | "indigo" | "success" | "warning" | "danger" =
+    tone === "blue"
       ? "accent"
+      : tone === "violet"
+      ? "indigo"
       : tone === "pink"
       ? "danger"
       : tone;
 
   const tones = {
     default: "bg-[var(--echo-bg-subtle)] text-[var(--echo-fg-muted)] border-[var(--echo-border)]",
-    accent: "bg-[var(--echo-accent-soft)] text-[var(--echo-accent)] border-[var(--echo-accent)]/25",
+    accent: "bg-sky-500/10 text-[var(--echo-accent)] border-sky-500/25",
+    indigo: "bg-indigo-500/10 text-indigo-400 border-indigo-500/25",
     success: "bg-emerald-500/10 text-[var(--echo-success)] border-emerald-500/25",
     warning: "bg-amber-500/10 text-[var(--echo-warning)] border-amber-500/25",
     danger: "bg-rose-500/10 text-[var(--echo-danger)] border-rose-500/25",
@@ -110,7 +114,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium tracking-tight",
+        "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium tracking-tight",
         tones[normalizedTone],
         className
       )}
@@ -127,7 +131,7 @@ export function Input({
   return (
     <input
       className={cn(
-        "h-9 w-full rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-sm text-[var(--echo-fg)] placeholder:text-[var(--echo-fg-muted)]/75 focus:outline-none focus:border-[var(--echo-accent)] focus:ring-2 focus:ring-[var(--echo-accent)]/15 transition-colors",
+        "h-10 w-full rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-sm text-[var(--echo-fg)] placeholder:text-[var(--echo-fg-muted)]/75 focus:outline-none focus:border-[var(--echo-accent)] focus:ring-2 focus:ring-[var(--echo-accent)]/15 transition-colors",
         className
       )}
       {...props}

@@ -46,43 +46,43 @@ export default function LoginPage() {
   return (
     <div className="grid min-h-screen lg:grid-cols-[440px_1fr]">
       {/* Architectural Left Brand Panel */}
-      <div className="hidden lg:flex flex-col justify-between bg-[#141517] text-[#F4F1EA] p-10 border-r border-white/10">
+      <div className="hidden lg:flex flex-col justify-between bg-[#0d0e12] text-[#f3f4f6] p-10 border-r border-white/10">
         <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[var(--echo-accent)] text-white font-semibold text-sm">
-            E
+          <div className="flex h-8 w-8 items-center justify-center rounded-md border border-sky-400/35 bg-[#121722] text-sky-400">
+            <span className="h-2.5 w-2.5 rounded-full bg-sky-400" />
           </div>
-          <span className="text-sm font-semibold tracking-tight">PROJECT ECHO</span>
+          <span className="text-sm font-semibold tracking-tight">ECHO</span>
         </div>
 
         <div className="space-y-6">
-          <div className="inline-block rounded-lg border border-white/10 bg-[#1B1C20] p-4">
+          <div className="inline-block rounded-xl border border-white/10 bg-[#13161f] p-4">
             <VectorCharacterRig state={charState} intensity="balanced" speakingAmplitude={0} size={136} />
           </div>
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--echo-accent)]">
-              Living AI Workstation
+              Personal AI Operating Assistant
             </p>
             <h2 className="text-2xl font-semibold tracking-tight leading-snug">
-              Conversational intelligence with local execution and persistent memory.
+              Natural intelligence with live voice, memory, and authorized desktop execution.
             </h2>
-            <p className="text-sm text-[#939088] leading-relaxed">
-              Connected to Gemini, Groq, and your authenticated Windows Desktop Agent under strict permission boundaries.
+            <p className="text-sm text-[#9ca3af] leading-relaxed">
+              Multi-model routing across Gemini, Groq, and local Ollama backed by strict permission controls.
             </p>
           </div>
         </div>
 
-        <div className="text-xs text-[#939088]">
-          Private Workspace · End-to-End Key Vault
+        <div className="text-xs text-[#9ca3af]">
+          Encrypted Key Vault · Least-Privilege Architecture
         </div>
       </div>
 
-      {/* Main Auth Paper Form */}
+      {/* Main Auth Form */}
       <div className="flex items-center justify-center p-6 sm:p-10 bg-[var(--echo-bg)]">
         <div className="w-full max-w-sm space-y-7">
           <div className="space-y-2">
-            <div className="lg:hidden flex items-center gap-2 mb-4">
-              <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--echo-accent)] text-white font-semibold text-xs">
-                E
+            <div className="lg:hidden flex items-center gap-2.5 mb-4">
+              <div className="flex h-7 w-7 items-center justify-center rounded-md border border-sky-400/35 bg-[#121722]">
+                <span className="h-2 w-2 rounded-full bg-sky-400" />
               </div>
               <span className="text-sm font-semibold">ECHO</span>
             </div>

@@ -113,13 +113,13 @@ export default function VoicePage() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-        <div className="flex flex-col items-center justify-center rounded-lg border border-black/15 bg-[#141517] text-[#F4F1EA] p-8 text-center space-y-6">
+        <div className="flex flex-col items-center justify-center rounded-lg border border-[var(--echo-border)] bg-[var(--echo-bg-surface)] p-6 sm:p-8 text-center space-y-6">
           <CharacterRenderer
             character={activeCharacter}
             preference={activePreference}
             state={animationState}
             speakingAmplitude={speakingAmplitude}
-            size={232}
+            size={210}
           />
 
           {/* Audio Amplitude Bars */}
@@ -140,7 +140,7 @@ export default function VoicePage() {
             })}
           </div>
 
-          <p className="text-xs text-[#939088]">{voice.statusMessage}</p>
+          <p className="text-xs text-[var(--echo-fg-muted)]">{voice.statusMessage}</p>
 
           <div className="flex flex-wrap items-center justify-center gap-2.5">
             <Button

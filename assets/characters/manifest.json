@@ -1,54 +1,51 @@
 {
   "$schema": "./manifest.schema.json",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "stateMachineContract": "../animations/state-machine.json",
   "characters": [
     {
       "slug": "echo",
       "name": "ECHO",
-      "tagline": "Your AI Companion. Always Here.",
-      "description": "Official male anime-inspired living AI companion with dark navy layered hair, expressive violet-blue eyes, oversized black techwear hoodie with glowing electric-blue E emblem, matching LED headphones, silver E pendant, and companion mini-orb.",
+      "tagline": "Your intelligent personal assistant.",
+      "description": "Precision 3D Neural Resonance Core with real-time voice modulation, subtle gyroscopic state feedback, and lightweight WebGL + SVG responsive rendering.",
       "rendererType": "three",
       "riveAssetUrl": "/characters/echo.riv",
       "threeModelUrl": null,
-      "referenceImage": "/characters/echo-reference.jpg",
+      "referenceImage": null,
       "defaultVoice": "Fenrir",
       "defaultPersonality": "friendly",
       "isBuiltin": true,
       "isPrototypeIp": false,
-      "licensingNotice": "Official original ECHO intellectual property and visual identity.",
+      "licensingNotice": "Original ECHO Spatial Core visual identity.",
       "palette": {
-        "hairPrimary": "#111629",
-        "hairShadow": "#070A14",
-        "eyeIris": "#5B6CFA",
-        "eyeHighlight": "#38BDF8",
+        "coreDark": "#0F1219",
         "accentGlow": "#38BDF8",
-        "outfitPrimary": "#0D101B",
-        "outfitTrim": "#2563EB"
+        "secondaryAccent": "#6366F1",
+        "ringNeutral": "#94A3B8"
       },
       "appearanceSchema": {
         "renderMode": {
           "type": "select",
-          "label": "Character Engine",
-          "options": ["3d", "2d", "artwork"],
+          "label": "Visual Engine",
+          "options": ["3d", "2d", "minimal"],
           "default": "3d"
         },
         "outfitTheme": {
           "type": "select",
-          "label": "Hoodie Style",
-          "options": ["cyber-hoodie", "midnight-stealth", "violet-overdrive"],
-          "default": "cyber-hoodie"
+          "label": "Core Geometry",
+          "options": ["neural-lattice", "monolith-shell", "acoustic-wave"],
+          "default": "neural-lattice"
         },
         "hairOrnaments": {
           "type": "boolean",
-          "label": "Headphones, Pendant & Cyber Orb",
+          "label": "Orbital Rings & Telemetry Nodes",
           "default": true
         },
         "auraGlow": {
           "type": "select",
-          "label": "Electric Aura",
-          "options": ["electric-blue", "violet-pulse", "none"],
-          "default": "electric-blue"
+          "label": "Accent Spectrum",
+          "options": ["ice-cyan", "indigo-pulse", "silver-slate"],
+          "default": "ice-cyan"
         }
       }
     }

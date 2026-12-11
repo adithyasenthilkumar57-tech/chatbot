@@ -53,16 +53,16 @@ export default function CompanionPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
-        <div className="flex flex-col items-center justify-center rounded-lg border border-black/15 bg-[#141517] text-[#F4F1EA] p-6 text-center space-y-4">
+        <div className="flex flex-col items-center justify-center rounded-lg border border-[var(--echo-border)] bg-[var(--echo-bg-surface)] p-6 text-center space-y-4">
           <CharacterRenderer
             character={activeCharacter}
             preference={activePreference}
             state={settings?.pause_companion ? "SLEEPING" : animationState}
             speakingAmplitude={speakingAmplitude}
-            size={Math.round(180 * (settings?.companion_size ?? 1.0))}
+            size={Math.round(170 * (settings?.companion_size ?? 1.0))}
           />
-          <p className="text-xs text-[#939088]">
-            Drag the floating character widget anywhere on screen, or click it to open the Mini Assistant.
+          <p className="text-xs text-[var(--echo-fg-muted)]">
+            Drag the floating core widget anywhere on screen, or click it to open the Mini Assistant.
           </p>
           <div className="flex flex-wrap justify-center gap-2">
             <Button

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { motion } from "framer-motion";
 import { AnimationState, CharacterModel, CharacterPreference } from "@/services/api";
 import { RiveCharacterAdapter } from "./RiveCharacterAdapter";
@@ -19,26 +19,26 @@ export interface CharacterRendererProps {
 }
 
 const STATE_LABELS: Record<string, { label: string; dotClass: string }> = {
-  IDLE: { label: "Online · Ready", dotClass: "bg-[var(--echo-success)]" },
-  LISTENING: { label: "Listening", dotClass: "bg-[var(--echo-accent)] animate-pulse" },
-  THINKING: { label: "Thinking", dotClass: "bg-[var(--echo-warning)] animate-pulse" },
-  SPEAKING: { label: "Speaking", dotClass: "bg-[var(--echo-accent)]" },
-  EXECUTING: { label: "Executing Task", dotClass: "bg-[var(--echo-accent)] animate-pulse" },
-  WORKING: { label: "Working", dotClass: "bg-[var(--echo-accent)]" },
-  HAPPY: { label: "Happy", dotClass: "bg-[var(--echo-success)]" },
-  EXCITED: { label: "Excited", dotClass: "bg-[var(--echo-accent)]" },
-  CURIOUS: { label: "Curious", dotClass: "bg-[var(--echo-fg-muted)]" },
-  CONFUSED: { label: "Clarifying", dotClass: "bg-[var(--echo-warning)]" },
-  SURPRISED: { label: "Surprised", dotClass: "bg-[var(--echo-accent)]" },
-  SERIOUS: { label: "Serious", dotClass: "bg-[var(--echo-fg)]" },
-  FOCUSED: { label: "Focused", dotClass: "bg-[var(--echo-fg)]" },
-  SAD: { label: "Sympathetic", dotClass: "bg-[var(--echo-fg-muted)]" },
-  LAUGHING: { label: "Laughing", dotClass: "bg-[var(--echo-success)]" },
-  NOTIFICATION: { label: "Attention", dotClass: "bg-[var(--echo-accent)]" },
-  SLEEPING: { label: "Resting", dotClass: "bg-[var(--echo-fg-muted)]" },
-  SLEEP: { label: "Resting", dotClass: "bg-[var(--echo-fg-muted)]" },
-  SLEEPY: { label: "Sleepy", dotClass: "bg-[var(--echo-fg-muted)]" },
-  ERROR: { label: "Issue", dotClass: "bg-[var(--echo-danger)]" },
+  IDLE: { label: "Idle · Ready", dotClass: "bg-emerald-400" },
+  LISTENING: { label: "Listening", dotClass: "bg-sky-400 animate-pulse" },
+  THINKING: { label: "Thinking", dotClass: "bg-indigo-400 animate-pulse" },
+  SPEAKING: { label: "Speaking", dotClass: "bg-sky-400" },
+  EXECUTING: { label: "Working", dotClass: "bg-indigo-400 animate-pulse" },
+  WORKING: { label: "Working", dotClass: "bg-indigo-400 animate-pulse" },
+  HAPPY: { label: "Ready", dotClass: "bg-emerald-400" },
+  EXCITED: { label: "Active", dotClass: "bg-sky-400" },
+  CURIOUS: { label: "Analyzing", dotClass: "bg-sky-400" },
+  CONFUSED: { label: "Clarifying", dotClass: "bg-amber-400" },
+  SURPRISED: { label: "Alert", dotClass: "bg-sky-400" },
+  SERIOUS: { label: "Focused", dotClass: "bg-indigo-400" },
+  FOCUSED: { label: "Focused", dotClass: "bg-indigo-400" },
+  SAD: { label: "Idle", dotClass: "bg-slate-400" },
+  LAUGHING: { label: "Ready", dotClass: "bg-emerald-400" },
+  NOTIFICATION: { label: "Notice", dotClass: "bg-sky-400" },
+  SLEEPING: { label: "Standby", dotClass: "bg-slate-500" },
+  SLEEP: { label: "Standby", dotClass: "bg-slate-500" },
+  SLEEPY: { label: "Standby", dotClass: "bg-slate-500" },
+  ERROR: { label: "Error", dotClass: "bg-rose-500" },
 };
 
 export function CharacterRenderer({
@@ -46,29 +46,17 @@ export function CharacterRenderer({
   preference,
   state,
   speakingAmplitude = 0,
-  size = 240,
+  size = 180,
   showStateBadge = true,
   onClick,
   className = "",
 }: CharacterRendererProps) {
-  const [pointer, setPointer] = useState({ x: 0, y: 0 });
   const slug = character?.slug || "echo";
   const intensity = (preference?.animation_intensity || "balanced") as
     | "calm"
     | "balanced"
     | "expressive";
-  const intensityScale = intensity === "calm" ? 0.45 : intensity === "expressive" ? 1.35 : 1.0;
-
-  useEffect(() => {
-    const onMove = (e: MouseEvent) => {
-      setPointer({
-        x: (e.clientX / window.innerWidth - 0.5) * 2,
-        y: (e.clientY / window.innerHeight - 0.5) * 2,
-      });
-    };
-    window.addEventListener("mousemove", onMove, { passive: true });
-    return () => window.removeEventListener("mousemove", onMove);
-  }, []);
+  const intensityScale = intensity === "calm" ? 0.5 : intensity === "expressive" ? 1.3 : 1.0;
 
   const vectorRig = (
     <VectorCharacterRig
@@ -95,18 +83,13 @@ export function CharacterRenderer({
       onClick={onClick}
     >
       <div style={{ width: size, height: size }} className="relative flex items-center justify-center">
-        {renderMode === "artwork" ? (
+        {renderMode === "minimal" || renderMode === "artwork" ? (
           <motion.div
-            animate={{ y: [0, -2 * intensityScale, 0] }}
-            transition={{ duration: 3.6, repeat: Infinity, ease: "easeInOut" }}
-            className="relative h-full w-full overflow-hidden rounded-2xl border border-[var(--echo-border-strong)] bg-[#141517]"
+            animate={{ scale: state === "SPEAKING" ? [1, 1.04, 1] : [1, 1.015, 1] }}
+            transition={{ duration: state === "SPEAKING" ? 0.5 : 3.2, repeat: Infinity }}
+            className="flex h-full w-full items-center justify-center"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/characters/echo-reference.jpg"
-              alt="ECHO Official Reference Portrait"
-              className="h-full w-full object-cover object-left-top scale-125"
-            />
+            {vectorRig}
           </motion.div>
         ) : renderMode === "3d" || character?.renderer_type === "three" ? (
           <ThreeCharacterStub
@@ -126,8 +109,8 @@ export function CharacterRenderer({
             state={state}
             speakingAmplitude={speakingAmplitude}
             intensityScale={intensityScale}
-            pointerX={pointer.x}
-            pointerY={pointer.y}
+            pointerX={0}
+            pointerY={0}
             fallback={vectorRig}
           />
         ) : (
@@ -136,8 +119,8 @@ export function CharacterRenderer({
       </div>
 
       {showStateBadge && (
-        <div className="mt-1 inline-flex items-center gap-2 rounded-full border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)]/90 px-3 py-1 text-xs font-medium text-[var(--echo-fg)] shadow-sm">
-          <span className={`h-2 w-2 rounded-full ${badge.dotClass}`} />
+        <div className="mt-1 inline-flex items-center gap-2 rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--echo-fg)]">
+          <span className={`h-1.5 w-1.5 rounded-full ${badge.dotClass}`} />
           <span>{displayName}</span>
           <span className="text-[var(--echo-fg-muted)]">· {badge.label}</span>
         </div>

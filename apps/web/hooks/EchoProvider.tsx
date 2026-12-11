@@ -23,12 +23,14 @@ interface EchoContextValue {
   activeCharacter: CharacterModel | null;
   activePreference: CharacterPreference | null;
   conversations: Conversation[];
+  activeConversationId: string | null;
   desktopAgentStatus: DesktopAgentStatus | null;
   animationState: AnimationState;
   speakingAmplitude: number;
   screenCaptureActive: boolean;
   miniOpen: boolean;
   theme: "dark" | "light";
+  setActiveConversationId: (id: string | null) => void;
   setAnimationState: (s: AnimationState) => void;
   setSpeakingAmplitude: (amp: number) => void;
   setScreenCaptureActive: (active: boolean) => void;
@@ -55,15 +57,16 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
   const [characters, setCharacters] = useState<CharacterModel[]>([]);
   const [preferences, setPreferences] = useState<CharacterPreference[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [desktopAgentStatus, setDesktopAgentStatus] = useState<DesktopAgentStatus | null>(null);
   const [animationState, setAnimationState] = useState<AnimationState>("IDLE");
   const [speakingAmplitude, setSpeakingAmplitude] = useState(0);
   const [screenCaptureActive, setScreenCaptureActive] = useState(false);
   const [miniOpen, setMiniOpen] = useState(false);
-  const [theme, setTheme] = useState<"dark" | "light">("light");
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
 
   const applyTheme = useCallback((nextTheme: string | undefined) => {
-    const resolved = nextTheme === "dark" ? "dark" : "light";
+    const resolved = nextTheme === "light" ? "light" : "dark";
     setTheme(resolved);
     if (typeof document !== "undefined") {
       document.documentElement.setAttribute("data-theme", resolved);
@@ -228,12 +231,14 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
         activeCharacter,
         activePreference,
         conversations,
+        activeConversationId,
         desktopAgentStatus,
         animationState,
         speakingAmplitude,
         screenCaptureActive,
         miniOpen,
         theme,
+        setActiveConversationId,
         setAnimationState,
         setSpeakingAmplitude,
         setScreenCaptureActive,
