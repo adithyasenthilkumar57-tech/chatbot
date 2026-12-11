@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { useEcho } from "@/hooks/EchoProvider";
-import { AnimationState } from "@/services/api";
+import { AnimationState, ApiError, echoApi } from "@/services/api";
 import { VectorCharacterRig } from "@/components/character/VectorCharacterRig";
 import { Button, Input } from "@/components/ui/primitives";
 
@@ -15,6 +15,7 @@ export default function LoginPage() {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [backendNotice, setBackendNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -22,6 +23,22 @@ export default function LoginPage() {
       router.replace("/");
     }
   }, [loading, user, router]);
+
+  useEffect(() => {
+    let active = true;
+    echoApi
+      .health()
+      .then((h) => {
+        if (!active) return;
+        if (h?.database_ready === false && h?.database_error) {
+          setBackendNotice(h.database_error);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const charState: AnimationState = submitting
     ? "THINKING"
@@ -37,7 +54,15 @@ export default function LoginPage() {
       await login(identifier, password);
       router.push("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to sign in.");
+      let msg = err instanceof Error ? err.message : "Failed to sign in.";
+      const status = (err as ApiError)?.status;
+      if (status && status >= 500) {
+        const health = await echoApi.health().catch(() => null);
+        if (health?.database_ready === false && health?.database_error) {
+          msg = health.database_error;
+        }
+      }
+      setError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -93,6 +118,12 @@ export default function LoginPage() {
               Enter your credentials to resume your workspace.
             </p>
           </div>
+
+          {backendNotice && (
+            <div className="rounded-md border border-[var(--echo-danger)]/30 bg-[var(--echo-danger)]/10 px-3 py-2 text-xs text-[var(--echo-danger)]">
+              {backendNotice}
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">

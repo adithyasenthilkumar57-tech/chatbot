@@ -89,11 +89,28 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
-    try {
-      const data = await res.json();
-      detail = data.detail || detail;
-    } catch {
-      // ignore non-json
+    const rawText = await res.text().catch(() => "");
+    if (rawText) {
+      try {
+        const data = JSON.parse(rawText) as { detail?: string; message?: string; error?: string };
+        detail = data.detail || data.message || data.error || detail;
+      } catch {
+        const cleaned = rawText
+          .replace(/<[^>]+>/g, " ")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 180);
+        if (res.status >= 500) {
+          detail =
+            cleaned && !/^internal server error$/i.test(cleaned)
+              ? `Backend service error (${res.status}): ${cleaned}`
+              : `Backend service error (${res.status}). Check Vercel Services logs and DATABASE_URL / POSTGRES_URL configuration.`;
+        } else if (cleaned) {
+          detail = `${detail}: ${cleaned}`;
+        }
+      }
+    } else if (res.status >= 500) {
+      detail = `Backend service error (${res.status}). Check Vercel runtime logs and DATABASE_URL / POSTGRES_URL configuration.`;
     }
     const err: ApiError = new Error(detail);
     err.status = res.status;
@@ -448,9 +465,40 @@ async function consumeSseStream(
 }
 
 export const echoApi = {
-  health: async () => {
+  health: async (): Promise<{
+    status: string;
+    service?: string;
+    env?: string;
+    is_vercel?: boolean;
+    database_backend?: string;
+    database_ready?: boolean;
+    database_error?: string | null;
+    vercel_ephemeral_sqlite_warning?: boolean;
+    default_model?: string;
+    live_model?: string;
+    gemini_env_key_present?: boolean;
+    http_status?: number;
+  }> => {
     const res = await fetch(`${getApiBaseUrl()}/health`);
-    return res.json();
+    const raw = await res.text().catch(() => "");
+    try {
+      const data = JSON.parse(raw);
+      return { ...data, http_status: res.status };
+    } catch {
+      const cleaned = raw
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 180);
+      return {
+        status: "unreachable",
+        http_status: res.status,
+        database_ready: false,
+        database_error:
+          cleaned ||
+          `Backend /health returned ${res.status}. Verify Vercel Services routing and backend environment variables.`,
+      };
+    }
   },
 
   // Auth

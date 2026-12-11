@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { useEcho } from "@/hooks/EchoProvider";
-import { AnimationState, echoApi } from "@/services/api";
+import { AnimationState, ApiError, echoApi } from "@/services/api";
 import { VectorCharacterRig } from "@/components/character/VectorCharacterRig";
 import { Button, Input } from "@/components/ui/primitives";
 
@@ -18,6 +18,7 @@ export default function RegisterPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [ephemeralNotice, setEphemeralNotice] = useState(false);
+  const [backendNotice, setBackendNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -31,7 +32,10 @@ export default function RegisterPage() {
     echoApi
       .health()
       .then((h) => {
-        if (active && h?.vercel_ephemeral_sqlite_warning) {
+        if (!active) return;
+        if (h?.database_ready === false && h?.database_error) {
+          setBackendNotice(h.database_error);
+        } else if (h?.vercel_ephemeral_sqlite_warning) {
           setEphemeralNotice(true);
         }
       })
@@ -60,7 +64,15 @@ export default function RegisterPage() {
       });
       router.push("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not register account.");
+      let msg = err instanceof Error ? err.message : "Could not register account.";
+      const status = (err as ApiError)?.status;
+      if (status && status >= 500) {
+        const health = await echoApi.health().catch(() => null);
+        if (health?.database_ready === false && health?.database_error) {
+          msg = health.database_error;
+        }
+      }
+      setError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -113,7 +125,13 @@ export default function RegisterPage() {
             </p>
           </div>
 
-          {ephemeralNotice && (
+          {backendNotice && (
+            <div className="rounded-md border border-[var(--echo-danger)]/30 bg-[var(--echo-danger)]/10 px-3 py-2 text-xs text-[var(--echo-danger)]">
+              {backendNotice}
+            </div>
+          )}
+
+          {ephemeralNotice && !backendNotice && (
             <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-[var(--echo-warning)]">
               Configure a persistent PostgreSQL <code>DATABASE_URL</code> for multi-instance deployment storage.
             </div>

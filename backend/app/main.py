@@ -28,7 +28,7 @@ from app.api.v1 import (
 )
 from app.core.config import IS_VERCEL, get_settings
 from app.core.logging import configure_logging
-from app.database.session import AsyncSessionLocal, ensure_db_ready, init_db_models
+from app.database.session import AsyncSessionLocal, ensure_db_ready, init_db_models, safe_ensure_db_ready
 from app.services.seed import seed_builtin_characters
 
 logger = logging.getLogger("echo.api")
@@ -37,7 +37,9 @@ logger = logging.getLogger("echo.api")
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     configure_logging()
-    await ensure_db_ready()
+    ok, db_err = await safe_ensure_db_ready()
+    if not ok:
+        logger.warning("ECHO startup database check deferred: %s", db_err)
     yield
 
 
@@ -85,12 +87,15 @@ async def unhandled_exception_handler(_request: Request, exc: Exception):
 @app.get("/health")
 @app.get("/api/health")
 async def health():
+    db_ok, db_err = await safe_ensure_db_ready()
     return {
-        "status": "ok",
+        "status": "ok" if db_ok else "degraded",
         "service": "echo-backend",
         "env": app_settings.echo_env,
         "is_vercel": IS_VERCEL,
         "database_backend": "postgresql" if app_settings.is_postgres else "sqlite",
+        "database_ready": db_ok,
+        "database_error": db_err,
         "vercel_ephemeral_sqlite_warning": bool(IS_VERCEL and not app_settings.is_postgres),
         "default_model": app_settings.gemini_model,
         "live_model": app_settings.gemini_live_model,

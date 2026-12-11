@@ -949,3 +949,64 @@ def test_desktop_agent_websocket_relay_roundtrip():
             assert exec_holder["status"] == 200
             assert exec_holder["json"]["ok"] is True
             assert exec_holder["json"]["verified"] is True
+
+
+@pytest.mark.asyncio
+async def test_vercel_postgres_pooler_normalization_and_resilient_startup():
+    from app.core.config import Settings
+    from app.database import session as db_session
+
+    # 1. Quoted Neon pooler URL + PgBouncer query param sets statement_cache_size=0
+    pooler = Settings(
+        database_url='"postgresql://user:pass@ep-cool-pooler.us-east-2.aws.neon.tech:5432/neondb?sslmode=require&pgbouncer=true"'
+    )
+    assert pooler.normalized_database_url == (
+        "postgresql+asyncpg://user:pass@ep-cool-pooler.us-east-2.aws.neon.tech:5432/neondb"
+    )
+    assert pooler.database_connect_args == {"ssl": "require", "statement_cache_size": 0}
+
+    # 2. Empty DATABASE_URL falls back to POSTGRES_URL_NON_POOLING / DATABASE_URL_UNPOOLED / default SQLite
+    empty_with_unpooled = Settings(
+        database_url="",
+        postgres_url_non_pooling="postgresql://u:p@db.supabase.co:6543/postgres?sslmode=require",
+    )
+    assert empty_with_unpooled.normalized_database_url == "postgresql+asyncpg://u:p@db.supabase.co:6543/postgres"
+    assert empty_with_unpooled.database_connect_args == {"ssl": "require", "statement_cache_size": 0}
+
+    empty_default = Settings(database_url="")
+    assert empty_default.raw_database_url.startswith("sqlite+aiosqlite:///")
+
+    # 3. Relative SQLite path under VERCEL redirects away from read-only bundle directory to /tmp
+    with patch.dict(os.environ, {"VERCEL": "1"}):
+        vercel_sqlite = Settings(database_url="sqlite+aiosqlite:///./data/echo.db")
+        assert vercel_sqlite.raw_database_url.startswith("sqlite+aiosqlite:///")
+        assert "/tmp/" in vercel_sqlite.raw_database_url
+
+    # 4. Unreachable database does NOT crash FastAPI lifespan and returns structured JSON diagnostics
+    async def broken_db_init():
+        raise ConnectionRefusedError("simulated postgres outage")
+
+    with patch.object(db_session, "ensure_db_ready", side_effect=broken_db_init):
+        async with app.router.lifespan_context(app):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="https://echo.vercel.app") as client:
+                h = await client.get("/health")
+                assert h.status_code == 200
+                h_json = h.json()
+                assert h_json["status"] == "degraded"
+                assert h_json["database_ready"] is False
+                assert "ConnectionRefusedError" in (h_json["database_error"] or "")
+
+                reg = await client.post(
+                    "/api/v1/auth/register",
+                    json={"email": "down@example.com", "username": "downuser", "password": "StrongPassword!123"},
+                )
+                assert reg.status_code == 503
+                assert "ConnectionRefusedError" in reg.json()["detail"]
+
+                login = await client.post(
+                    "/api/v1/auth/login",
+                    json={"email_or_username": "downuser", "password": "StrongPassword!123"},
+                )
+                assert login.status_code == 503
+                assert "ConnectionRefusedError" in login.json()["detail"]
+

@@ -91,8 +91,63 @@ async def ensure_db_ready() -> None:
         _db_ready = True
 
 
+_last_db_error: str | None = None
+
+
+def _format_db_error(exc: Exception) -> str:
+    """Return a concise, credential-safe diagnostic message for database initialization failures."""
+    err_name = type(exc).__name__
+    msg = str(exc) or err_name
+    lower_msg = f"{err_name} {msg}".lower()
+    if any(tok in lower_msg for tok in ("readonly", "permission", "unable to open database file")):
+        return (
+            f"Database storage error ({err_name}): storage path is not writable. "
+            "Set a PostgreSQL DATABASE_URL or POSTGRES_URL in Vercel Environment Variables."
+        )
+    if any(
+        tok in lower_msg
+        for tok in (
+            "connectionrefused",
+            "connect",
+            "timeout",
+            "getaddrinfo",
+            "name or service not known",
+            "password",
+            "authentication",
+            "ssl",
+            "pg_hba",
+            "does not exist",
+            "duplicatepreparedstatement",
+        )
+    ):
+        return (
+            f"Database connection failed ({err_name}). "
+            "Verify DATABASE_URL / POSTGRES_URL, database availability, and SSL/pooler settings."
+        )
+    return f"Database initialization error ({err_name})."
+
+
+async def safe_ensure_db_ready() -> tuple[bool, str | None]:
+    """Initialize DB tables without crashing ASGI lifespan; report structured diagnostics on failure."""
+    global _last_db_error
+    try:
+        await ensure_db_ready()
+        _last_db_error = None
+        return True, None
+    except Exception as exc:
+        _last_db_error = _format_db_error(exc)
+        return False, _last_db_error
+
+
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    await ensure_db_ready()
+    ok, db_err = await safe_ensure_db_ready()
+    if not ok:
+        from fastapi import HTTPException, status
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=db_err or "Database unavailable.",
+        )
     async with AsyncSessionLocal() as session:
         try:
             yield session

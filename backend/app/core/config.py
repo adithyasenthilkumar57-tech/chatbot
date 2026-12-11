@@ -74,6 +74,9 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite+aiosqlite:///{(DEFAULT_DATA_DIR / 'echo.db').as_posix()}"
     postgres_url: str | None = Field(default=None, alias="POSTGRES_URL")
     postgres_prisma_url: str | None = Field(default=None, alias="POSTGRES_PRISMA_URL")
+    postgres_url_non_pooling: str | None = Field(default=None, alias="POSTGRES_URL_NON_POOLING")
+    database_url_unpooled: str | None = Field(default=None, alias="DATABASE_URL_UNPOOLED")
+    neon_database_url: str | None = Field(default=None, alias="NEON_DATABASE_URL")
 
     # Optional Redis
     redis_url: str | None = None
@@ -131,16 +134,62 @@ class Settings(BaseSettings):
             path.mkdir(parents=True, exist_ok=True)
         return path
 
+    @field_validator(
+        "postgres_url",
+        "postgres_prisma_url",
+        "postgres_url_non_pooling",
+        "database_url_unpooled",
+        "neon_database_url",
+        mode="before",
+    )
+    @classmethod
+    def _clean_optional_db_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = str(value).strip().strip('"').strip("'").strip()
+        if not cleaned or cleaned.lower() in {"none", "null"}:
+            return None
+        return cleaned
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _clean_primary_db_url(cls, value: str | None) -> str:
+        is_vercel = IS_VERCEL or bool(os.environ.get("VERCEL"))
+        data_dir = Path("/tmp/echo_data") if is_vercel else DEFAULT_DATA_DIR
+        default_sqlite = f"sqlite+aiosqlite:///{(data_dir / 'echo.db').as_posix()}"
+        if value is None:
+            return default_sqlite
+        cleaned = str(value).strip().strip('"').strip("'").strip()
+        if not cleaned or cleaned.lower() in {"none", "null"}:
+            return default_sqlite
+        return cleaned
+
     @property
     def raw_database_url(self) -> str:
-        """Resolve explicit DATABASE_URL or Vercel/Neon POSTGRES_URL fallbacks."""
-        default_sqlite = f"sqlite+aiosqlite:///{(DEFAULT_DATA_DIR / 'echo.db').as_posix()}"
-        if self.database_url and self.database_url != default_sqlite:
-            return self.database_url.strip()
-        for candidate in (self.postgres_url, self.postgres_prisma_url):
+        """Resolve explicit DATABASE_URL or Vercel/Neon/Supabase POSTGRES_URL fallbacks."""
+        is_vercel = IS_VERCEL or bool(os.environ.get("VERCEL"))
+        data_dir = Path("/tmp/echo_data") if is_vercel else DEFAULT_DATA_DIR
+        default_sqlite = f"sqlite+aiosqlite:///{(data_dir / 'echo.db').as_posix()}"
+        static_default = f"sqlite+aiosqlite:///{(DEFAULT_DATA_DIR / 'echo.db').as_posix()}"
+        if self.database_url and self.database_url not in {default_sqlite, static_default}:
+            candidate_primary = self.database_url.strip()
+            if is_vercel and candidate_primary.startswith("sqlite"):
+                parsed_sqlite = urlparse(candidate_primary)
+                if parsed_sqlite.path not in {"", "/:memory:"} and not parsed_sqlite.path.startswith(
+                    ("/tmp/", "//tmp/")
+                ):
+                    return default_sqlite
+            return candidate_primary
+        for candidate in (
+            self.postgres_url,
+            self.postgres_prisma_url,
+            self.postgres_url_non_pooling,
+            self.database_url_unpooled,
+            self.neon_database_url,
+        ):
             if candidate and candidate.strip():
                 return candidate.strip()
-        return self.database_url
+        return default_sqlite
 
     @property
     def normalized_database_url(self) -> str:
@@ -148,13 +197,17 @@ class Settings(BaseSettings):
         raw = self.raw_database_url
         if raw.startswith("postgres://"):
             raw = "postgresql+asyncpg://" + raw[len("postgres://") :]
+        elif raw.startswith("postgresql+psycopg2://"):
+            raw = "postgresql+asyncpg://" + raw[len("postgresql+psycopg2://") :]
+        elif raw.startswith("postgresql+psycopg://"):
+            raw = "postgresql+asyncpg://" + raw[len("postgresql+psycopg://") :]
         elif raw.startswith("postgresql://") and "+asyncpg" not in raw:
             raw = "postgresql+asyncpg://" + raw[len("postgresql://") :]
 
         if raw.startswith("postgresql+asyncpg://"):
             parsed = urlparse(raw)
             qs = parse_qs(parsed.query, keep_blank_values=True)
-            for unsupported in ("sslmode", "channel_binding", "supa", "pgbouncer"):
+            for unsupported in ("sslmode", "channel_binding", "supa", "pgbouncer", "options"):
                 qs.pop(unsupported, None)
             clean_query = urlencode({k: v[-1] for k, v in qs.items()})
             return urlunparse(parsed._replace(query=clean_query))
@@ -164,14 +217,35 @@ class Settings(BaseSettings):
     def database_connect_args(self) -> dict:
         raw = self.raw_database_url
         url = self.normalized_database_url
+        is_vercel = IS_VERCEL or bool(os.environ.get("VERCEL"))
         if url.startswith("sqlite"):
             return {"check_same_thread": False}
         if url.startswith("postgresql+asyncpg://"):
             parsed = urlparse(raw)
             qs = parse_qs(parsed.query)
+            host = (parsed.hostname or "").lower()
             ssl_mode = (qs.get("sslmode") or [""])[0].lower()
-            if ssl_mode in {"require", "verify-ca", "verify-full", "prefer"} or IS_VERCEL:
-                return {"ssl": "require"}
+            args: dict = {}
+            if ssl_mode != "disable" and (
+                ssl_mode in {"require", "verify-ca", "verify-full", "prefer", "allow"}
+                or is_vercel
+                or "neon.tech" in host
+                or "supabase" in host
+                or "vercel-storage" in host
+            ):
+                args["ssl"] = "require"
+            is_pooler = (
+                is_vercel
+                or "-pooler" in host
+                or parsed.port == 6543
+                or "pgbouncer" in qs
+                or "supa" in qs
+            )
+            if is_pooler:
+                args["statement_cache_size"] = 0
+            if is_vercel:
+                args["timeout"] = 8
+            return args
         return {}
 
     @property
