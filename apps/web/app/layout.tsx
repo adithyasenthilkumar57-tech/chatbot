@@ -4,8 +4,8 @@ import { EchoProvider } from "@/hooks/EchoProvider";
 import { AppShell } from "@/components/workspace/AppShell";
 
 export const metadata: Metadata = {
-  title: "ECHO — Living AI Companion",
-  description: "Your AI. Always Around.",
+  title: "ECHO — AI Companion Workspace",
+  description: "Personal AI workspace with animated companion, voice interface, memory vault, and local computer control.",
 };
 
 export default function RootLayout({
@@ -14,7 +14,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" data-theme="dark" className="h-full antialiased">
+    <html lang="en" data-theme="light" className="h-full antialiased">
       <body className="min-h-full flex flex-col">
         <EchoProvider>
           <AppShell>{children}</AppShell>

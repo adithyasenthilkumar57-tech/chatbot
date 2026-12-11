@@ -39,7 +39,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
           href={href}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-sky-400 underline decoration-sky-400/40 underline-offset-2 hover:text-sky-300"
+          className="font-medium text-[var(--echo-accent)] underline decoration-[var(--echo-accent)]/40 underline-offset-2 hover:opacity-80"
         >
           {label}
         </a>
@@ -49,7 +49,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
       return (
         <code
           key={i}
-          className="rounded-md border border-[var(--echo-border)] bg-black/25 px-1.5 py-0.5 font-mono text-[12px] text-sky-300"
+          className="rounded border border-[var(--echo-border)] bg-[var(--echo-bg-subtle)] px-1.5 py-0.5 font-mono text-[12px] text-[var(--echo-fg)]"
         >
           {part.slice(1, -1)}
         </code>
@@ -66,7 +66,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
       return (
         <span
           key={i}
-          className="rounded bg-violet-500/10 px-1.5 py-0.5 font-mono text-[12px] text-violet-200"
+          className="rounded bg-[var(--echo-bg-subtle)] px-1.5 py-0.5 font-mono text-[12px] text-[var(--echo-fg)]"
         >
           {part.slice(1, -1)}
         </span>
@@ -114,7 +114,7 @@ function renderMarkdownProse(block: string) {
       nodes.push(
         <div
           key={`math-${idx}`}
-          className="my-2 overflow-x-auto rounded-xl border border-violet-500/25 bg-violet-500/10 px-4 py-2.5 text-center font-mono text-xs text-violet-200"
+          className="my-2 overflow-x-auto rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-subtle)] px-4 py-2.5 text-center font-mono text-xs text-[var(--echo-fg)]"
         >
           {mathLines.join("\n")}
         </div>
@@ -179,10 +179,10 @@ function renderMarkdownProse(block: string) {
       const level = headingMatch[1].length;
       const cls =
         level === 1
-          ? "mt-3 mb-1 text-base font-bold text-[var(--echo-fg)]"
+          ? "mt-3.5 mb-1.5 text-base font-bold tracking-tight text-[var(--echo-fg)]"
           : level === 2
-          ? "mt-2.5 mb-1 text-sm font-semibold text-sky-300"
-          : "mt-2 mb-0.5 text-sm font-medium text-[var(--echo-fg)]";
+          ? "mt-3 mb-1 text-sm font-semibold text-[var(--echo-accent)]"
+          : "mt-2 mb-0.5 text-sm font-semibold text-[var(--echo-fg)]";
       nodes.push(
         <div key={`h-${idx}`} className={cls}>
           {renderInlineMarkdown(headingMatch[2])}
@@ -197,7 +197,7 @@ function renderMarkdownProse(block: string) {
       nodes.push(
         <blockquote
           key={`bq-${idx}`}
-          className="my-1.5 border-l-2 border-sky-400/60 bg-sky-500/5 py-1 pl-3 text-xs italic text-[var(--echo-fg-muted)]"
+          className="my-2 border-l-2 border-[var(--echo-accent)] bg-[var(--echo-bg-subtle)]/70 py-1.5 pl-3 text-xs italic text-[var(--echo-fg-muted)]"
         >
           {renderInlineMarkdown(trimmed.slice(2))}
         </blockquote>
@@ -266,13 +266,13 @@ export function MarkdownMessage({ content }: { content: string }) {
           return (
             <div
               key={i}
-              className="my-2 overflow-hidden rounded-xl border border-slate-700/70 bg-[#090D18] text-slate-100 shadow-inner"
+              className="my-2.5 overflow-hidden rounded-lg border border-black/15 bg-[#161719] text-[#EAE7E0]"
             >
-              <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/80 px-3 py-1.5 text-[11px] text-slate-400">
-                <span className="font-mono uppercase tracking-wider text-sky-400">{lang}</span>
+              <div className="flex items-center justify-between border-b border-white/10 bg-[#1E2023] px-3 py-1.5 text-[11px] text-[#A29E95]">
+                <span className="font-mono uppercase tracking-wider text-[var(--echo-accent)]">{lang}</span>
                 <CopyCodeButton code={code} />
               </div>
-              <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-sky-100">
+              <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-[#F2EFE8]">
                 <code>{code}</code>
               </pre>
             </div>

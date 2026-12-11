@@ -112,7 +112,7 @@ export default function FilesPage() {
                   className="flex items-center justify-between gap-3 rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)]/65 p-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <FileText className="h-4 w-4 text-sky-400 shrink-0" />
+                    <FileText className="h-4 w-4 text-[var(--echo-accent)] shrink-0" />
                     <div className="min-w-0">
                       <div className="truncate text-xs font-medium">{f.filename}</div>
                       <div className="text-[10px] font-mono text-[var(--echo-fg-muted)]">

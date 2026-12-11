@@ -99,10 +99,10 @@ export default function TasksPage() {
 
         {summary && (
           <div className="flex flex-wrap gap-2">
-            <Badge tone="blue">{summary.open_count} Open</Badge>
+            <Badge tone="default">{summary.open_count} Open</Badge>
             <Badge tone="success">{summary.completed_count} Completed</Badge>
-            <Badge tone="pink">{summary.urgent_count} High Priority</Badge>
-            <Badge tone="violet">{summary.upcoming_reminders} Reminders</Badge>
+            <Badge tone="danger">{summary.urgent_count} High Priority</Badge>
+            <Badge tone="accent">{summary.upcoming_reminders} Reminders</Badge>
           </div>
         )}
       </div>
@@ -197,7 +197,7 @@ export default function TasksPage() {
                       </div>
                     </button>
                     <div className="flex items-center gap-2 shrink-0">
-                      <Badge tone={t.priority === "urgent" || t.priority === "high" ? "pink" : "default"}>
+                      <Badge tone={t.priority === "urgent" || t.priority === "high" ? "danger" : "default"}>
                         {t.priority}
                       </Badge>
                       <button
@@ -205,7 +205,7 @@ export default function TasksPage() {
                           await echoApi.deleteTask(t.id);
                           await loadAll();
                         }}
-                        className="text-[var(--echo-fg-muted)] hover:text-rose-400 cursor-pointer"
+                        className="text-[var(--echo-fg-muted)] hover:text-[var(--echo-danger)] cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -220,7 +220,7 @@ export default function TasksPage() {
         {/* Reminders Column */}
         <Card className="p-5 space-y-5">
           <div className="flex items-center gap-2">
-            <Bell className="h-4 w-4 text-pink-400" />
+            <Bell className="h-4 w-4 text-[var(--echo-accent)]" />
             <h2 className="text-sm font-semibold">Reminders (Schedule Confirmed)</h2>
           </div>
 

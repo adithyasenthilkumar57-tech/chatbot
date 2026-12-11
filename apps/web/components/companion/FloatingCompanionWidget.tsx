@@ -130,8 +130,8 @@ export function FloatingCompanionWidget({
     >
       {/* Contextual Bubble */}
       {quickReply && (
-        <div className="mb-2 max-w-[240px] rounded-2xl border border-[var(--echo-border-strong)] bg-[var(--echo-bg-elevated)]/95 px-3 py-2 text-xs text-[var(--echo-fg)] shadow-xl backdrop-blur-md">
-          <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-violet-400">
+        <div className="mb-2 max-w-[240px] rounded-lg border border-[var(--echo-border-strong)] bg-[var(--echo-bg-elevated)] px-3 py-2 text-xs text-[var(--echo-fg)] shadow-lg">
+          <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--echo-accent)]">
             <span className="inline-flex items-center gap-1">
               <Sparkles className="h-3 w-3" /> ECHO
             </span>
@@ -166,7 +166,7 @@ export function FloatingCompanionWidget({
 
         {/* Quick Floating Action Bar (appears gently on hover or when listening) */}
         <div
-          className={`mt-1 flex items-center justify-center gap-1 rounded-full border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)]/92 px-2 py-1 shadow-lg backdrop-blur-md transition-opacity ${
+          className={`mt-1 flex items-center justify-center gap-1 rounded-lg border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-2 py-1 shadow-md transition-opacity ${
             voice.isListening ? "opacity-100" : "opacity-0 group-hover:opacity-100"
           }`}
         >
@@ -177,9 +177,9 @@ export function FloatingCompanionWidget({
               else voice.startListening();
             }}
             title={voice.isListening ? "Stop listening" : "Speak to ECHO"}
-            className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors cursor-pointer ${
+            className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors cursor-pointer ${
               voice.isListening
-                ? "bg-sky-500 text-white"
+                ? "bg-[var(--echo-accent)] text-white"
                 : "text-[var(--echo-fg)] hover:bg-[var(--echo-bg-subtle)]"
             }`}
           >

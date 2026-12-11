@@ -60,10 +60,10 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
   const [speakingAmplitude, setSpeakingAmplitude] = useState(0);
   const [screenCaptureActive, setScreenCaptureActive] = useState(false);
   const [miniOpen, setMiniOpen] = useState(false);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<"dark" | "light">("light");
 
   const applyTheme = useCallback((nextTheme: string | undefined) => {
-    const resolved = nextTheme === "light" ? "light" : "dark";
+    const resolved = nextTheme === "dark" ? "dark" : "light";
     setTheme(resolved);
     if (typeof document !== "undefined") {
       document.documentElement.setAttribute("data-theme", resolved);

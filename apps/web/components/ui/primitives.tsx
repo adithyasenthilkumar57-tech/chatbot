@@ -16,7 +16,7 @@ export function Card({
   return (
     <div
       className={cn(
-        "rounded-2xl border border-[var(--echo-border)] bg-[var(--echo-bg-surface)] backdrop-blur-md transition-colors",
+        "rounded-lg border border-[var(--echo-border)] bg-[var(--echo-bg-surface)] transition-colors",
         className
       )}
       {...props}
@@ -33,12 +33,14 @@ export function Button({
   children,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "primary" | "secondary" | "ghost" | "danger" | "outline";
+  variant?: "primary" | "accent" | "secondary" | "ghost" | "danger" | "outline";
   size?: "sm" | "md" | "lg" | "icon";
 }) {
   const variants = {
     primary:
-      "bg-gradient-to-r from-violet-600 via-indigo-600 to-sky-500 text-white shadow-sm hover:brightness-110 active:scale-[0.99]",
+      "bg-[var(--echo-ink-btn-bg)] text-[var(--echo-ink-btn-fg)] hover:opacity-90 active:translate-y-[0.5px]",
+    accent:
+      "bg-[var(--echo-accent)] text-[var(--echo-accent-fg)] hover:bg-[var(--echo-accent-hover)] active:translate-y-[0.5px]",
     secondary:
       "bg-[var(--echo-bg-subtle)] text-[var(--echo-fg)] border border-[var(--echo-border)] hover:border-[var(--echo-border-strong)]",
     outline:
@@ -46,20 +48,20 @@ export function Button({
     ghost:
       "bg-transparent text-[var(--echo-fg-muted)] hover:text-[var(--echo-fg)] hover:bg-[var(--echo-bg-subtle)]",
     danger:
-      "bg-rose-500/15 text-rose-400 border border-rose-500/30 hover:bg-rose-500/25",
+      "bg-[var(--echo-danger)]/10 text-[var(--echo-danger)] border border-[var(--echo-danger)]/25 hover:bg-[var(--echo-danger)]/15",
   };
 
   const sizes = {
-    sm: "h-8 px-3 text-xs rounded-lg gap-1.5",
-    md: "h-10 px-4 text-sm rounded-xl gap-2",
-    lg: "h-11 px-5 text-sm rounded-xl gap-2",
-    icon: "h-9 w-9 rounded-xl justify-center",
+    sm: "h-8 px-2.5 text-xs rounded-md gap-1.5",
+    md: "h-9 px-3.5 text-sm rounded-md gap-2",
+    lg: "h-10 px-5 text-sm rounded-md gap-2",
+    icon: "h-9 w-9 rounded-md justify-center",
   };
 
   return (
     <button
       className={cn(
-        "inline-flex items-center justify-center font-medium transition-all disabled:opacity-50 disabled:pointer-events-none cursor-pointer",
+        "inline-flex items-center justify-center font-medium transition-colors duration-150 disabled:opacity-45 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--echo-accent)]/40 cursor-pointer",
         variants[variant],
         sizes[size],
         className
@@ -71,30 +73,45 @@ export function Button({
   );
 }
 
+export type BadgeTone =
+  | "default"
+  | "accent"
+  | "success"
+  | "warning"
+  | "danger"
+  | "violet"
+  | "blue"
+  | "pink";
+
 export function Badge({
   tone = "default",
   className,
   children,
 }: {
-  tone?: "default" | "violet" | "blue" | "pink" | "success" | "warning" | "danger";
+  tone?: BadgeTone;
   className?: string;
   children: React.ReactNode;
 }) {
+  const normalizedTone: "default" | "accent" | "success" | "warning" | "danger" =
+    tone === "violet" || tone === "blue"
+      ? "accent"
+      : tone === "pink"
+      ? "danger"
+      : tone;
+
   const tones = {
     default: "bg-[var(--echo-bg-subtle)] text-[var(--echo-fg-muted)] border-[var(--echo-border)]",
-    violet: "bg-violet-500/15 text-violet-300 border-violet-500/30",
-    blue: "bg-sky-500/15 text-sky-300 border-sky-500/30",
-    pink: "bg-pink-500/15 text-pink-300 border-pink-500/30",
-    success: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-    warning: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-    danger: "bg-rose-500/15 text-rose-300 border-rose-500/30",
+    accent: "bg-[var(--echo-accent-soft)] text-[var(--echo-accent)] border-[var(--echo-accent)]/25",
+    success: "bg-emerald-500/10 text-[var(--echo-success)] border-emerald-500/25",
+    warning: "bg-amber-500/10 text-[var(--echo-warning)] border-amber-500/25",
+    danger: "bg-rose-500/10 text-[var(--echo-danger)] border-rose-500/25",
   };
 
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium tracking-wide",
-        tones[tone],
+        "inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium tracking-tight",
+        tones[normalizedTone],
         className
       )}
     >
@@ -110,7 +127,7 @@ export function Input({
   return (
     <input
       className={cn(
-        "h-10 w-full rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3.5 text-sm text-[var(--echo-fg)] placeholder:text-[var(--echo-fg-muted)] focus:outline-none focus:border-violet-500/60 focus:ring-2 focus:ring-violet-500/15 transition-all",
+        "h-9 w-full rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-sm text-[var(--echo-fg)] placeholder:text-[var(--echo-fg-muted)]/75 focus:outline-none focus:border-[var(--echo-accent)] focus:ring-2 focus:ring-[var(--echo-accent)]/15 transition-colors",
         className
       )}
       {...props}
@@ -125,7 +142,7 @@ export function Textarea({
   return (
     <textarea
       className={cn(
-        "w-full rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] p-3.5 text-sm text-[var(--echo-fg)] placeholder:text-[var(--echo-fg-muted)] focus:outline-none focus:border-violet-500/60 focus:ring-2 focus:ring-violet-500/15 transition-all",
+        "w-full rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] p-3 text-sm text-[var(--echo-fg)] placeholder:text-[var(--echo-fg-muted)]/75 focus:outline-none focus:border-[var(--echo-accent)] focus:ring-2 focus:ring-[var(--echo-accent)]/15 transition-colors",
         className
       )}
       {...props}

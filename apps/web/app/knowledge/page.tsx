@@ -153,7 +153,7 @@ export default function KnowledgeBasePage() {
       </div>
 
       {notice && (
-        <Card className="border-violet-500/30 bg-violet-500/10 p-3.5 text-xs">
+        <Card className="border-[var(--echo-accent)]/30 bg-[var(--echo-accent-soft)] p-3.5 text-xs">
           {notice}
         </Card>
       )}
@@ -163,9 +163,9 @@ export default function KnowledgeBasePage() {
         <Card className="p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-sm font-semibold">
-              <FileSpreadsheet className="h-4 w-4 text-emerald-400" /> Connect Google Sheet
+              <FileSpreadsheet className="h-4 w-4 text-[var(--echo-success)]" /> Connect Google Sheet
             </h2>
-            <Badge tone={oauthStatus?.oauth_configured ? "success" : "blue"}>
+            <Badge tone={oauthStatus?.oauth_configured ? "success" : "default"}>
               {oauthStatus?.oauth_configured ? "OAuth Configured" : "CSV Link Sync Ready"}
             </Badge>
           </div>
@@ -195,8 +195,8 @@ export default function KnowledgeBasePage() {
             <label className="text-xs font-medium text-[var(--echo-fg-muted)] block">
               Upload PDF, CSV, Markdown, or Text Document to RAG Index
             </label>
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-[var(--echo-border-strong)] px-4 py-2.5 text-xs font-medium hover:bg-[var(--echo-bg-subtle)]">
-              <Upload className="h-4 w-4 text-sky-400" />
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-dashed border-[var(--echo-border-strong)] px-4 py-2.5 text-xs font-medium hover:bg-[var(--echo-bg-subtle)]">
+              <Upload className="h-4 w-4 text-[var(--echo-accent)]" />
               <span>Choose File (.pdf / .csv / .txt / .md)</span>
               <input
                 type="file"
@@ -211,7 +211,7 @@ export default function KnowledgeBasePage() {
         {/* Direct Q&A / Dataset Ingestion */}
         <Card className="p-5 space-y-4">
           <h2 className="flex items-center gap-2 text-sm font-semibold">
-            <BookOpen className="h-4 w-4 text-violet-400" /> Quick Q&A / CSV Dataset Ingestion
+            <BookOpen className="h-4 w-4 text-[var(--echo-accent)]" /> Quick Q&amp;A / CSV Dataset Ingestion
           </h2>
           <form onSubmit={handleIngestText} className="space-y-3">
             <Input
@@ -238,7 +238,7 @@ export default function KnowledgeBasePage() {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="p-5 space-y-4">
           <h2 className="flex items-center gap-2 text-sm font-semibold">
-            <Search className="h-4 w-4 text-sky-400" /> Test RAG Retrieval
+            <Search className="h-4 w-4 text-[var(--echo-accent)]" /> Test RAG Retrieval
           </h2>
           <form onSubmit={handleSearch} className="flex gap-2">
             <Input
@@ -254,11 +254,11 @@ export default function KnowledgeBasePage() {
             {searchHits.map((hit, idx) => (
               <div
                 key={idx}
-                className="rounded-xl border border-[var(--echo-border)] p-3 text-xs space-y-1"
+                className="rounded-md border border-[var(--echo-border)] p-3 text-xs space-y-1"
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-violet-400">{hit.source_name}</span>
-                  <Badge tone="blue">score {hit.score}</Badge>
+                  <span className="font-semibold text-[var(--echo-accent)]">{hit.source_name}</span>
+                  <Badge tone="default">score {hit.score}</Badge>
                 </div>
                 <p className="text-[var(--echo-fg-muted)]">{hit.content}</p>
               </div>

@@ -57,12 +57,16 @@ class BackendRelayClient:
 
         while not self._stop_event.is_set():
             try:
-                async with websockets.connect(
-                    ws_url,
-                    ping_interval=20,
-                    ping_timeout=15,
-                    max_size=12 * 1024 * 1024,
-                ) as ws:
+                parsed_ws = urlparse(ws_url)
+                is_loopback = (parsed_ws.hostname or "").lower() in {"127.0.0.1", "localhost", "::1"}
+                connect_kwargs: dict[str, Any] = {
+                    "ping_interval": 20,
+                    "ping_timeout": 15,
+                    "max_size": 12 * 1024 * 1024,
+                }
+                if is_loopback:
+                    connect_kwargs["proxy"] = None
+                async with websockets.connect(ws_url, **connect_kwargs) as ws:
                     self.connected = True
                     self.last_error = None
                     backoff = 1.5

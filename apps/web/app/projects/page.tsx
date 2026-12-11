@@ -5,7 +5,7 @@ import { FolderKanban, Plus, Trash2 } from "lucide-react";
 import { echoApi, ProjectItem } from "@/services/api";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui/primitives";
 
-const COLORS = ["#8b5cf6", "#38bdf8", "#ec4899", "#10b981", "#f59e0b"];
+const COLORS = ["#c85a32", "#1f7a56", "#b86f14", "#475569", "#181715"];
 
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
@@ -108,13 +108,13 @@ export default function ProjectsPage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Badge tone="blue">{p.status}</Badge>
+                  <Badge tone="default">{p.status}</Badge>
                   <button
                     onClick={async () => {
                       await echoApi.deleteProject(p.id);
                       await load();
                     }}
-                    className="text-[var(--echo-fg-muted)] hover:text-rose-400 cursor-pointer"
+                    className="text-[var(--echo-fg-muted)] hover:text-[var(--echo-danger)] cursor-pointer"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>

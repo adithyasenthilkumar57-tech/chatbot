@@ -92,34 +92,34 @@ export default function VoicePage() {
           <Badge tone={settings?.mic_permission_granted ? "success" : "warning"}>
             Mic Permission: {settings?.mic_permission_granted ? "Granted" : "Off"}
           </Badge>
-          <Badge tone={voice.liveConnected ? "violet" : "blue"}>
+          <Badge tone={voice.liveConnected ? "accent" : "default"}>
             {voice.liveConnected ? "Gemini Live WS" : "Standard Speech Pipeline"}
           </Badge>
         </div>
       </div>
 
       {!settings?.mic_permission_granted && (
-        <Card className="flex flex-wrap items-center justify-between gap-3 border-amber-500/30 bg-amber-500/10 p-4">
+        <Card className="flex flex-wrap items-center justify-between gap-3 border-[var(--echo-warning)]/30 bg-amber-500/10 p-4">
           <div className="flex items-center gap-3 text-sm">
-            <ShieldAlert className="h-5 w-5 text-amber-400" />
+            <ShieldAlert className="h-5 w-5 text-[var(--echo-warning)]" />
             <span>
               ECHO never activates your microphone without explicit permission. Grant microphone access to talk.
             </span>
           </div>
-          <Button size="sm" onClick={toggleMicPermission}>
+          <Button size="sm" variant="accent" onClick={toggleMicPermission}>
             Grant Microphone Permission
           </Button>
         </Card>
       )}
 
       <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-        <Card className="flex flex-col items-center justify-center p-8 text-center space-y-6">
+        <div className="flex flex-col items-center justify-center rounded-lg border border-black/15 bg-[#141517] text-[#F4F1EA] p-8 text-center space-y-6">
           <CharacterRenderer
             character={activeCharacter}
             preference={activePreference}
             state={animationState}
             speakingAmplitude={speakingAmplitude}
-            size={240}
+            size={232}
           />
 
           {/* Audio Amplitude Bars */}
@@ -133,19 +133,19 @@ export default function VoicePage() {
               return (
                 <span
                   key={i}
-                  className="w-1.5 rounded-full bg-gradient-to-t from-violet-500 to-sky-400 transition-all duration-100"
+                  className="w-1.5 rounded-sm bg-[var(--echo-accent)] transition-all duration-100"
                   style={{ height }}
                 />
               );
             })}
           </div>
 
-          <p className="text-xs text-[var(--echo-fg-muted)]">{voice.statusMessage}</p>
+          <p className="text-xs text-[#939088]">{voice.statusMessage}</p>
 
           <div className="flex flex-wrap items-center justify-center gap-2.5">
             <Button
               size="lg"
-              variant={voice.isListening ? "danger" : "primary"}
+              variant={voice.isListening ? "danger" : "accent"}
               onClick={() => (voice.isListening ? voice.stopListening() : voice.startListening())}
             >
               {voice.isListening ? (
@@ -188,7 +188,7 @@ export default function VoicePage() {
                 voice.liveConnected ? voice.disconnectLiveSession() : voice.connectLiveSession()
               }
             >
-              <Radio className="h-4 w-4 text-violet-400" />
+              <Radio className="h-4 w-4 text-[var(--echo-accent)]" />
               {voice.liveConnected ? "Disconnect Live" : "Connect Gemini Live"}
             </Button>
           </div>
@@ -196,7 +196,7 @@ export default function VoicePage() {
           {voice.errorMessage && (
             <p className="text-xs text-amber-400">{voice.errorMessage}</p>
           )}
-        </Card>
+        </div>
 
         <div className="space-y-6">
           <Card className="p-5 space-y-4">
@@ -205,12 +205,12 @@ export default function VoicePage() {
             <div className="space-y-2">
               <label className="text-xs text-[var(--echo-fg-muted)]">Voice Profile</label>
               <select
-                value={activePreference?.voice_name || "Aoede"}
+                value={activePreference?.voice_name || "Fenrir"}
                 onChange={async (e) => {
                   await echoApi.updateCharacterPref({ voice_name: e.target.value });
                   await refreshAll();
                 }}
-                className="h-10 w-full rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-sm"
+                className="h-9 w-full rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-sm"
               >
                 {voices.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -237,7 +237,7 @@ export default function VoicePage() {
                   });
                   await refreshAll();
                 }}
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[var(--echo-accent)] cursor-pointer"
               />
             </div>
 
@@ -250,7 +250,7 @@ export default function VoicePage() {
                     await echoApi.updateCharacterPref({ language: e.target.value });
                     await refreshAll();
                   }}
-                  className="h-10 w-full rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-xs"
+                  className="h-9 w-full rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-xs"
                 >
                   <option value="en-US">English (US)</option>
                   <option value="en-GB">English (UK)</option>
@@ -295,8 +295,8 @@ export default function VoicePage() {
                 </p>
               ) : (
                 transcriptLog.map((t, i) => (
-                  <div key={i} className="rounded-xl bg-[var(--echo-bg-elevated)] px-3 py-2">
-                    <span className="font-semibold text-violet-400">{t.who}: </span>
+                  <div key={i} className="rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-subtle)] px-3 py-2">
+                    <span className="font-semibold text-[var(--echo-accent)]">{t.who}: </span>
                     <span>{t.text}</span>
                   </div>
                 ))

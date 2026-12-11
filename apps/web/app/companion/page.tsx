@@ -47,13 +47,13 @@ export default function CompanionPage() {
             Keep your AI companion floating effortlessly above desktop windows and apps.
           </p>
         </div>
-        <Badge tone={isDesktop ? "success" : "blue"}>
+        <Badge tone={isDesktop ? "success" : "default"}>
           {isDesktop ? "Tauri Desktop Runtime Active" : "Web Preview Mode"}
         </Badge>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[340px_1fr]">
-        <Card className="flex flex-col items-center justify-center p-6 text-center space-y-4">
+      <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
+        <div className="flex flex-col items-center justify-center rounded-lg border border-black/15 bg-[#141517] text-[#F4F1EA] p-6 text-center space-y-4">
           <CharacterRenderer
             character={activeCharacter}
             preference={activePreference}
@@ -61,12 +61,13 @@ export default function CompanionPage() {
             speakingAmplitude={speakingAmplitude}
             size={Math.round(180 * (settings?.companion_size ?? 1.0))}
           />
-          <p className="text-xs text-[var(--echo-fg-muted)]">
-            Drag the floating character widget in the bottom-right corner anywhere on screen, or click it to open the Mini Assistant.
+          <p className="text-xs text-[#939088]">
+            Drag the floating character widget anywhere on screen, or click it to open the Mini Assistant.
           </p>
           <div className="flex flex-wrap justify-center gap-2">
             <Button
               size="sm"
+              variant="accent"
               onClick={() => (isDesktop ? toggleMiniWindow() : setMiniOpen(true))}
             >
               <Maximize2 className="h-3.5 w-3.5" /> Open Mini Assistant
@@ -87,11 +88,11 @@ export default function CompanionPage() {
               )}
             </Button>
           </div>
-        </Card>
+        </div>
 
         <Card className="p-6 space-y-5">
           <div className="flex items-center gap-2 text-sm font-semibold">
-            <Layers className="h-4 w-4 text-violet-400" />
+            <Layers className="h-4 w-4 text-[var(--echo-accent)]" />
             <span>Companion Behavior & Window Controls</span>
           </div>
 
@@ -121,7 +122,7 @@ export default function CompanionPage() {
             <div className="space-y-2 border-t border-[var(--echo-border)] pt-4">
               <div className="flex items-center justify-between text-sm">
                 <span className="font-medium">Companion Size</span>
-                <span className="font-mono text-xs text-violet-400">
+                <span className="font-mono text-xs text-[var(--echo-accent)]">
                   {Math.round((settings?.companion_size ?? 1.0) * 100)}%
                 </span>
               </div>
@@ -132,7 +133,7 @@ export default function CompanionPage() {
                 step={0.05}
                 value={settings?.companion_size ?? 1.0}
                 onChange={(e) => patchSetting({ companion_size: parseFloat(e.target.value) })}
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[var(--echo-accent)] cursor-pointer"
               />
             </div>
 
@@ -144,20 +145,20 @@ export default function CompanionPage() {
                   onChange={(e) => patchSetting({ global_shortcut: e.target.value })}
                   className="max-w-xs font-mono text-xs"
                 />
-                <Badge tone="violet">Toggle Companion / Mini</Badge>
+                <Badge tone="default">Toggle Companion / Mini</Badge>
               </div>
             </div>
           </div>
 
-          <div className="rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-subtle)]/50 p-4 space-y-2 text-xs">
+          <div className="rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-subtle)] p-4 space-y-2 text-xs">
             <div className="flex items-center gap-2 font-semibold text-[var(--echo-fg)]">
-              <Terminal className="h-4 w-4 text-sky-400" />
+              <Terminal className="h-4 w-4 text-[var(--echo-accent)]" />
               <span>Run Native Windows Desktop Companion (Tauri 2)</span>
             </div>
             <p className="text-[var(--echo-fg-muted)]">
               Native floating transparency, system tray icon, and global shortcut <code>Ctrl+Shift+E</code> run inside <code>apps/desktop</code> sharing this exact account and backend database.
             </p>
-            <div className="flex items-center gap-2 pt-1 text-[11px] text-emerald-400">
+            <div className="flex items-center gap-2 pt-1 text-[11px] text-[var(--echo-success)]">
               <ShieldCheck className="h-3.5 w-3.5" />
               <span>Tray minimize, show/hide, and permission checks active</span>
             </div>
@@ -192,7 +193,7 @@ function ToggleRow({
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={`relative h-6 w-11 shrink-0 rounded-full transition-colors cursor-pointer ${
-          checked ? "bg-violet-600" : "bg-slate-600/50"
+          checked ? "bg-[var(--echo-accent)]" : "bg-[var(--echo-border-strong)]"
         }`}
       >
         <span

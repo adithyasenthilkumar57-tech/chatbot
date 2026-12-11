@@ -126,7 +126,7 @@ export default function ComputerControlPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge tone={settings?.operation_mode === "execute" ? "pink" : "blue"}>
+          <Badge tone={settings?.operation_mode === "execute" ? "danger" : "default"}>
             Policy: {(settings?.operation_mode || "observe").toUpperCase()}
           </Badge>
           <Button size="sm" variant="secondary" onClick={loadAll}>
@@ -149,7 +149,7 @@ export default function ComputerControlPage() {
       </div>
 
       {statusNotice && (
-        <Card className="border-sky-500/30 bg-sky-500/10 p-3.5 text-xs text-sky-200">
+        <Card className="border-[var(--echo-accent)]/30 bg-[var(--echo-accent-soft)] p-3.5 text-xs text-[var(--echo-fg)]">
           {statusNotice}
         </Card>
       )}
@@ -159,7 +159,7 @@ export default function ComputerControlPage() {
         <Card className="p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Monitor className="h-4 w-4 text-sky-400" />
+              <Monitor className="h-4 w-4 text-[var(--echo-accent)]" />
               <h2 className="text-sm font-semibold">Local Windows Desktop Agent</h2>
             </div>
             <Badge tone={desktopAgentStatus?.connected ? "success" : "warning"}>
@@ -216,12 +216,12 @@ export default function ComputerControlPage() {
             </Button>
           </div>
           {pairCode && (
-            <div className="rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-xs">
-              Pairing code: <span className="font-mono font-semibold text-violet-300">{pairCode}</span> (expires in 10 min)
+            <div className="rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-subtle)] px-3 py-2 text-xs">
+              Pairing code: <span className="font-mono font-semibold text-[var(--echo-accent)]">{pairCode}</span> (expires in 10 min)
             </div>
           )}
           {screenshotSrc && (
-            <div className="overflow-hidden rounded-xl border border-[var(--echo-border)]">
+            <div className="overflow-hidden rounded-md border border-[var(--echo-border)]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={screenshotSrc} alt="Live Desktop Agent Screen Capture" className="w-full h-auto" />
             </div>
@@ -231,10 +231,10 @@ export default function ComputerControlPage() {
         <Card className="p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-violet-400" />
+              <Terminal className="h-4 w-4 text-[var(--echo-accent)]" />
               <h2 className="text-sm font-semibold">Allowlisted Terminal Console</h2>
             </div>
-            <Badge tone="blue">Single Safe Commands Only</Badge>
+            <Badge tone="default">Single Safe Commands</Badge>
           </div>
           <p className="text-xs text-[var(--echo-fg-muted)]">
             Proposes allowlisted developer commands (`git`, `python`, `pytest`, `npm`, `pnpm`, `ruff`, `dir`) through ECHO&apos;s approval gate.
@@ -288,16 +288,16 @@ export default function ComputerControlPage() {
         <Card className="p-4 space-y-2">
           <div className="flex items-center justify-between text-xs text-[var(--echo-fg-muted)]">
             <span className="flex items-center gap-1.5">
-              <Cpu className="h-3.5 w-3.5 text-sky-400" /> CPU Load
+              <Cpu className="h-3.5 w-3.5 text-[var(--echo-fg)]" /> CPU Load
             </span>
             <span>{telemetry?.cpu.logical_cores ?? "—"} cores</span>
           </div>
-          <div className="text-2xl font-semibold">
+          <div className="text-2xl font-semibold tabular-nums">
             {loading ? "…" : `${telemetry?.cpu.percent ?? 0}%`}
           </div>
-          <div className="h-1.5 w-full rounded-full bg-[var(--echo-bg-subtle)] overflow-hidden">
+          <div className="h-1.5 w-full rounded-sm bg-[var(--echo-bg-subtle)] overflow-hidden">
             <div
-              className="h-full bg-gradient-to-r from-sky-500 to-violet-500 transition-all"
+              className="h-full bg-[var(--echo-accent)] transition-all"
               style={{ width: `${Math.min(100, telemetry?.cpu.percent ?? 0)}%` }}
             />
           </div>
@@ -306,18 +306,18 @@ export default function ComputerControlPage() {
         <Card className="p-4 space-y-2">
           <div className="flex items-center justify-between text-xs text-[var(--echo-fg-muted)]">
             <span className="flex items-center gap-1.5">
-              <Activity className="h-3.5 w-3.5 text-violet-400" /> Memory (RAM)
+              <Activity className="h-3.5 w-3.5 text-[var(--echo-fg)]" /> Memory (RAM)
             </span>
             <span>
               {telemetry?.memory.used_gb ?? 0} / {telemetry?.memory.total_gb ?? 0} GB
             </span>
           </div>
-          <div className="text-2xl font-semibold">
+          <div className="text-2xl font-semibold tabular-nums">
             {loading ? "…" : `${telemetry?.memory.percent ?? 0}%`}
           </div>
-          <div className="h-1.5 w-full rounded-full bg-[var(--echo-bg-subtle)] overflow-hidden">
+          <div className="h-1.5 w-full rounded-sm bg-[var(--echo-bg-subtle)] overflow-hidden">
             <div
-              className="h-full bg-gradient-to-r from-violet-500 to-pink-500 transition-all"
+              className="h-full bg-[var(--echo-ink-btn-bg)] transition-all"
               style={{ width: `${Math.min(100, telemetry?.memory.percent ?? 0)}%` }}
             />
           </div>
@@ -364,7 +364,7 @@ export default function ComputerControlPage() {
       <Card className="p-5 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-violet-400" />
+            <ShieldCheck className="h-4 w-4 text-[var(--echo-accent)]" />
             <h2 className="text-sm font-semibold">Autonomous Multi-Step Task Planner</h2>
           </div>
           <span className="text-xs text-[var(--echo-fg-muted)]">
@@ -411,7 +411,7 @@ export default function ComputerControlPage() {
                     )}
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <Badge tone="violet">{run.mode}</Badge>
+                    <Badge tone="accent">{run.mode}</Badge>
                     <Badge
                       tone={
                         run.status === "completed"
@@ -419,8 +419,8 @@ export default function ComputerControlPage() {
                           : run.status === "awaiting_approval"
                           ? "warning"
                           : run.status === "cancelled"
-                          ? "pink"
-                          : "blue"
+                          ? "danger"
+                          : "default"
                       }
                     >
                       {run.status}
@@ -432,15 +432,15 @@ export default function ComputerControlPage() {
                   {run.steps.map((st) => (
                     <div
                       key={st.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--echo-border)]/70 bg-[var(--echo-bg-elevated)] px-3 py-2 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--echo-border)]/70 bg-[var(--echo-bg-elevated)] px-3 py-2 text-xs"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="font-mono text-[var(--echo-fg-muted)]">#{st.step_number}</span>
-                        <span className="font-semibold text-sky-400">{st.tool_name}</span>
+                        <span className="font-semibold text-[var(--echo-accent)]">{st.tool_name}</span>
                         <span className="truncate text-[var(--echo-fg-muted)]">{st.rationale}</span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <Badge tone={st.risk_level === "low" ? "default" : st.risk_level === "moderate" ? "warning" : "pink"}>
+                        <Badge tone={st.risk_level === "low" ? "default" : st.risk_level === "moderate" ? "warning" : "danger"}>
                           {st.risk_level}
                         </Badge>
                         {st.status === "awaiting_approval" ? (
@@ -484,7 +484,7 @@ export default function ComputerControlPage() {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="p-5 space-y-4">
           <h2 className="flex items-center gap-2 text-sm font-semibold">
-            <Terminal className="h-4 w-4 text-sky-400" /> Allowlisted Applications & Audio/Display
+            <Terminal className="h-4 w-4 text-[var(--echo-accent)]" /> Allowlisted Applications & Audio/Display
           </h2>
           <div className="flex flex-wrap gap-2">
             {allowlistedApps.map((app) => (
@@ -537,7 +537,7 @@ export default function ComputerControlPage() {
                 max={100}
                 value={brightness}
                 onChange={(e) => setBrightness(Number(e.target.value))}
-                className="flex-1 accent-violet-500"
+                className="flex-1 accent-[var(--echo-accent)]"
               />
               <Button
                 size="sm"
@@ -556,7 +556,7 @@ export default function ComputerControlPage() {
         <Card className="p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-sm font-semibold">
-              <AppWindow className="h-4 w-4 text-violet-400" /> Open Windows ({windows.length})
+              <AppWindow className="h-4 w-4 text-[var(--echo-accent)]" /> Open Windows ({windows.length})
             </h2>
             <Button size="sm" variant="ghost" onClick={loadAll}>
               Scan

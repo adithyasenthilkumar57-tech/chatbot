@@ -223,8 +223,8 @@ function SettingsInner({
       </div>
 
       {/* Strict Free-Tier Budget Banner */}
-      <Card className="border-sky-500/30 bg-sky-500/10 p-4 text-xs text-sky-200 flex items-start gap-2.5">
-        <Sparkles className="h-4 w-4 text-sky-400 shrink-0 mt-0.5" />
+      <Card className="border-[var(--echo-border-strong)] bg-[var(--echo-bg-subtle)] p-4 text-xs text-[var(--echo-fg)] flex items-start gap-2.5">
+        <Sparkles className="h-4 w-4 text-[var(--echo-accent)] shrink-0 mt-0.5" />
         <div>
           <span className="font-semibold">Zero Unexpected Paid Upgrades: </span>
           {freeTierNotice}
@@ -237,7 +237,7 @@ function SettingsInner({
         <Card className="p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold">
-              <KeyRound className="h-4 w-4 text-violet-400" />
+              <KeyRound className="h-4 w-4 text-[var(--echo-accent)]" />
               <span>Google Gemini API</span>
             </div>
             <Badge tone={settings?.gemini_key_configured ? "success" : "warning"}>
@@ -297,7 +297,7 @@ function SettingsInner({
         <Card className="p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold">
-              <KeyRound className="h-4 w-4 text-sky-400" />
+              <KeyRound className="h-4 w-4 text-[var(--echo-accent)]" />
               <span>Groq Cloud API</span>
             </div>
             <Badge tone={settings?.groq_key_configured ? "success" : "warning"}>
@@ -412,7 +412,7 @@ function SettingsInner({
           <h2 className="text-sm font-semibold">AI Provider Priority, Models &amp; Workspace Profile</h2>
           <Button size="sm" variant="secondary" onClick={toggleTheme}>
             {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-            {theme === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme"}
+            {theme === "dark" ? "Hybrid Stone Theme" : "Obsidian Dark Theme"}
           </Button>
         </div>
 
@@ -566,19 +566,19 @@ function SettingsInner({
                 type="checkbox"
                 checked={autoFallbackEnabled}
                 onChange={(e) => setAutoFallbackEnabled(e.target.checked)}
-                className="accent-sky-500"
+                className="accent-[var(--echo-accent)]"
               />
             </label>
-            <label className="flex items-center justify-between rounded-xl border border-[var(--echo-border)] px-3.5 py-2.5 text-xs cursor-pointer">
+            <label className="flex items-center justify-between rounded-md border border-[var(--echo-border)] px-3.5 py-2.5 text-xs cursor-pointer">
               <span className="flex items-center gap-2">
-                <CameraOff className="h-4 w-4 text-emerald-400" />
+                <CameraOff className="h-4 w-4 text-[var(--echo-success)]" />
                 <span>Camera Privacy Lock (blocks camera capture &amp; covert monitoring)</span>
               </span>
               <input
                 type="checkbox"
                 checked={cameraPrivacyLocked}
                 onChange={(e) => setCameraPrivacyLocked(e.target.checked)}
-                className="accent-violet-500"
+                className="accent-[var(--echo-accent)]"
               />
             </label>
           </div>

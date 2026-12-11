@@ -3,10 +3,11 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ArrowRight } from "lucide-react";
 import { useEcho } from "@/hooks/EchoProvider";
 import { AnimationState, echoApi } from "@/services/api";
 import { VectorCharacterRig } from "@/components/character/VectorCharacterRig";
-import { Button, Card, Input } from "@/components/ui/primitives";
+import { Button, Input } from "@/components/ui/primitives";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -66,87 +67,125 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-6">
-      <Card className="w-full max-w-md p-8 space-y-5">
-        <div className="flex flex-col items-center text-center space-y-2">
-          <VectorCharacterRig state={charState} intensity="balanced" speakingAmplitude={0} size={126} />
-          <h1 className="text-2xl font-semibold tracking-tight">Create your ECHO space</h1>
-          <p className="text-sm text-[var(--echo-fg-muted)]">
-            Your AI companion, memory vault, and desktop workspace.
-          </p>
+    <div className="grid min-h-screen lg:grid-cols-[440px_1fr]">
+      <div className="hidden lg:flex flex-col justify-between bg-[#141517] text-[#F4F1EA] p-10 border-r border-white/10">
+        <div className="flex items-center gap-3">
+          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[var(--echo-accent)] text-white font-semibold text-sm">
+            E
+          </div>
+          <span className="text-sm font-semibold tracking-tight">PROJECT ECHO</span>
         </div>
 
-        {ephemeralNotice && (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-[11px] text-amber-200">
-            Heads up: Connect a PostgreSQL <code>DATABASE_URL</code> in Vercel Project Settings for persistent multi-instance accounts.
+        <div className="space-y-6">
+          <div className="inline-block rounded-lg border border-white/10 bg-[#1B1C20] p-4">
+            <VectorCharacterRig state={charState} intensity="balanced" speakingAmplitude={0} size={136} />
           </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-[var(--echo-fg-muted)]">Email</label>
-            <Input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              required
-            />
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--echo-accent)]">
+              Create Workspace
+            </p>
+            <h2 className="text-2xl font-semibold tracking-tight leading-snug">
+              Configure your AI companion, structured memory, and desktop tools.
+            </h2>
+            <p className="text-sm text-[#939088] leading-relaxed">
+              Your memories, tasks, projects, and encrypted provider keys stay strictly isolated to your workspace.
+            </p>
           </div>
+        </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-[var(--echo-fg-muted)]">Username</label>
-              <Input
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="alex_dev"
-                minLength={3}
-                required
-              />
+        <div className="text-xs text-[#939088]">ECHO Living AI Companion</div>
+      </div>
+
+      <div className="flex items-center justify-center p-6 sm:p-10 bg-[var(--echo-bg)]">
+        <div className="w-full max-w-sm space-y-6">
+          <div className="space-y-2">
+            <div className="lg:hidden flex items-center gap-2 mb-4">
+              <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--echo-accent)] text-white font-semibold text-xs">
+                E
+              </div>
+              <span className="text-sm font-semibold">ECHO</span>
             </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-[var(--echo-fg-muted)]">Display Name</label>
-              <Input
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Alex"
-              />
-            </div>
+            <h1 className="text-2xl font-semibold tracking-tight text-[var(--echo-fg)]">
+              Create your account
+            </h1>
+            <p className="text-sm text-[var(--echo-fg-muted)]">
+              Set up your personal ECHO workspace.
+            </p>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-[var(--echo-fg-muted)]">
-              Password (min 8 chars)
-            </label>
-            <Input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="At least 8 characters"
-              minLength={8}
-              required
-            />
-          </div>
-
-          {error && (
-            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-300">
-              {error}
+          {ephemeralNotice && (
+            <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-[var(--echo-warning)]">
+              Configure a persistent PostgreSQL <code>DATABASE_URL</code> for multi-instance deployment storage.
             </div>
           )}
 
-          <Button type="submit" className="w-full" disabled={submitting}>
-            {submitting ? "Creating Space..." : "Create Account"}
-          </Button>
-        </form>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[var(--echo-fg)]">Email</label>
+              <Input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                required
+              />
+            </div>
 
-        <p className="text-center text-xs text-[var(--echo-fg-muted)]">
-          Already have an account?{" "}
-          <Link href="/login" className="font-medium text-sky-400 hover:underline">
-            Sign in
-          </Link>
-        </p>
-      </Card>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-[var(--echo-fg)]">Username</label>
+                <Input
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="alex_dev"
+                  minLength={3}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-[var(--echo-fg)]">Display Name</label>
+                <Input
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Alex"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[var(--echo-fg)]">
+                Password (min 8 chars)
+              </label>
+              <Input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="At least 8 characters"
+                minLength={8}
+                required
+              />
+            </div>
+
+            {error && (
+              <div className="rounded-md border border-[var(--echo-danger)]/30 bg-[var(--echo-danger)]/10 px-3 py-2 text-xs text-[var(--echo-danger)]">
+                {error}
+              </div>
+            )}
+
+            <Button type="submit" variant="accent" className="w-full" disabled={submitting}>
+              {submitting ? "Creating Workspace..." : "Create Account"}
+              {!submitting && <ArrowRight className="h-4 w-4" />}
+            </Button>
+          </form>
+
+          <p className="text-xs text-[var(--echo-fg-muted)]">
+            Already have an account?{" "}
+            <Link href="/login" className="font-medium text-[var(--echo-accent)] hover:underline">
+              Sign in
+            </Link>
+          </p>
+        </div>
+      </div>
     </div>
   );
 }

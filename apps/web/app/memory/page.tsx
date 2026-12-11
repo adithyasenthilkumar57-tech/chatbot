@@ -116,8 +116,8 @@ export default function MemoryPage() {
         </div>
       </div>
 
-      <Card className="flex items-center gap-3 border-violet-500/30 bg-violet-500/10 p-4 text-xs">
-        <ShieldCheck className="h-5 w-5 text-violet-400 shrink-0" />
+      <Card className="flex items-center gap-3 border-[var(--echo-border-strong)] bg-[var(--echo-bg-subtle)] p-4 text-xs">
+        <ShieldCheck className="h-5 w-5 text-[var(--echo-accent)] shrink-0" />
         <span>
           Privacy protection: ECHO never silently monitors behavior and automatically blocks storing passwords, API keys, or private credentials inside memory.
         </span>
@@ -126,7 +126,7 @@ export default function MemoryPage() {
       <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
         <Card className="p-5 space-y-4">
           <div className="flex items-center gap-2 text-sm font-semibold">
-            <Brain className="h-4 w-4 text-violet-400" />
+            <Brain className="h-4 w-4 text-[var(--echo-accent)]" />
             <span>Add Approved Memory</span>
           </div>
           <form onSubmit={handleAdd} className="space-y-3">
@@ -200,7 +200,7 @@ export default function MemoryPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium">{m.title}</span>
-                      <Badge tone="violet">{m.category}</Badge>
+                      <Badge tone="default">{m.category}</Badge>
                       {m.is_paused && <Badge tone="warning">Paused</Badge>}
                     </div>
                     <div className="flex items-center gap-1.5">

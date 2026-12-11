@@ -214,7 +214,7 @@ export function MiniAssistantPanel({
       className={
         standaloneWindow
           ? "flex h-screen w-screen flex-col bg-[var(--echo-bg)] text-[var(--echo-fg)]"
-          : "fixed bottom-6 right-6 z-50 flex h-[580px] w-[410px] max-w-[94vw] flex-col overflow-hidden rounded-3xl border border-[var(--echo-border-strong)] bg-[var(--echo-bg-elevated)]/96 shadow-2xl backdrop-blur-xl"
+          : "fixed bottom-6 right-6 z-50 flex h-[580px] w-[410px] max-w-[94vw] flex-col overflow-hidden rounded-xl border border-[var(--echo-border-strong)] bg-[var(--echo-bg-elevated)] shadow-2xl"
       }
     >
       {/* Header */}
@@ -238,7 +238,7 @@ export function MiniAssistantPanel({
                   activeCharacter?.name.replace(" (Prototype)", "") ||
                   "Echo"}
               </span>
-              <Badge tone="violet">{animationState}</Badge>
+              <Badge tone="accent">{animationState}</Badge>
             </div>
             <p className="text-[11px] text-[var(--echo-fg-muted)]">
               Mini Companion · {openTasks.length} active task{openTasks.length === 1 ? "" : "s"}
@@ -277,9 +277,9 @@ export function MiniAssistantPanel({
 
       {/* Active Screen-Sharing Indicator */}
       {(screenCaptureActive || screen.analyzing) && (
-        <div className="flex items-center justify-between bg-pink-500/15 px-4 py-1.5 text-xs text-pink-300 border-b border-pink-500/30">
+        <div className="flex items-center justify-between bg-[var(--echo-danger)]/10 px-4 py-1.5 text-xs text-[var(--echo-danger)] border-b border-[var(--echo-danger)]/25">
           <span className="flex items-center gap-2 font-medium">
-            <span className="h-2 w-2 rounded-full bg-pink-400 animate-ping" />
+            <span className="h-2 w-2 rounded-full bg-[var(--echo-danger)]" />
             Screen capture active for permitted frame
           </span>
         </div>
@@ -287,8 +287,8 @@ export function MiniAssistantPanel({
 
       {/* Task Progress Strip */}
       {openTasks.length > 0 && (
-        <div className="flex items-center gap-2 border-b border-[var(--echo-border)] bg-[var(--echo-bg-subtle)]/50 px-4 py-2 text-xs">
-          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+        <div className="flex items-center gap-2 border-b border-[var(--echo-border)] bg-[var(--echo-bg-subtle)] px-4 py-2 text-xs">
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--echo-accent)]" />
           <span className="truncate text-[var(--echo-fg-muted)]">
             Next up: <strong className="text-[var(--echo-fg)]">{openTasks[0].title}</strong>
           </span>
@@ -307,7 +307,7 @@ export function MiniAssistantPanel({
                 <button
                   key={cmd}
                   onClick={() => sendPrompt(cmd)}
-                  className="rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-subtle)]/60 px-3 py-2 text-left text-xs text-[var(--echo-fg)] hover:border-violet-500/50 transition-colors cursor-pointer"
+                  className="rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-subtle)] px-3 py-2 text-left text-xs text-[var(--echo-fg)] hover:border-[var(--echo-accent)] transition-colors cursor-pointer"
                 >
                   {cmd}
                 </button>
@@ -321,15 +321,15 @@ export function MiniAssistantPanel({
               className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
             >
               <div
-                className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
+                className={`max-w-[85%] rounded-lg px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
                   m.role === "user"
-                    ? "bg-gradient-to-r from-violet-600 to-indigo-600 text-white"
+                    ? "bg-[var(--echo-ink-btn-bg)] text-[var(--echo-ink-btn-fg)]"
                     : "border border-[var(--echo-border)] bg-[var(--echo-bg-surface)] text-[var(--echo-fg)]"
                 }`}
               >
                 {m.content || (
                   <span className="inline-flex items-center gap-1 text-[var(--echo-fg-muted)]">
-                    <Loader2 className="h-3 w-3 animate-spin" /> Thinking...
+                    <Loader2 className="h-3 w-3 animate-spin text-[var(--echo-accent)]" /> Thinking...
                   </span>
                 )}
               </div>
@@ -338,7 +338,7 @@ export function MiniAssistantPanel({
         )}
 
         {(voice.errorMessage || screen.error) && (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-300">
+          <div className="rounded-md border border-[var(--echo-warning)]/30 bg-amber-500/10 px-3 py-2 text-[11px] text-[var(--echo-warning)]">
             {voice.errorMessage || screen.error}
           </div>
         )}
@@ -349,7 +349,7 @@ export function MiniAssistantPanel({
         {attachedNames.length > 0 && (
           <div className="flex flex-wrap gap-1">
             {attachedNames.map((n, idx) => (
-              <Badge key={`${n}-${idx}`} tone="blue">
+              <Badge key={`${n}-${idx}`} tone="default">
                 {n}
               </Badge>
             ))}
@@ -410,9 +410,9 @@ export function MiniAssistantPanel({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Ask ECHO anything..."
-            className="h-10 flex-1 rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg)] px-3 text-sm focus:outline-none focus:border-violet-500/60"
+            className="h-9 flex-1 rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-sm focus:outline-none focus:border-[var(--echo-accent)]"
           />
-          <Button type="submit" size="icon" disabled={streaming || !input.trim()}>
+          <Button type="submit" variant="accent" size="icon" disabled={streaming || !input.trim()}>
             <Send className="h-4 w-4" />
           </Button>
         </form>

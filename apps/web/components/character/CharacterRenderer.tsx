@@ -19,26 +19,26 @@ export interface CharacterRendererProps {
 }
 
 const STATE_LABELS: Record<string, { label: string; dotClass: string }> = {
-  IDLE: { label: "Online · Ready", dotClass: "bg-sky-400" },
-  LISTENING: { label: "Listening", dotClass: "bg-sky-400 animate-ping" },
-  THINKING: { label: "Thinking", dotClass: "bg-indigo-400 animate-pulse" },
-  SPEAKING: { label: "Speaking", dotClass: "bg-blue-400 animate-pulse" },
-  EXECUTING: { label: "Executing Task", dotClass: "bg-cyan-400 animate-pulse" },
-  WORKING: { label: "Working", dotClass: "bg-indigo-400 animate-pulse" },
-  HAPPY: { label: "Happy", dotClass: "bg-emerald-400" },
-  EXCITED: { label: "Excited", dotClass: "bg-sky-400" },
-  CURIOUS: { label: "Curious", dotClass: "bg-violet-400" },
-  CONFUSED: { label: "Clarifying", dotClass: "bg-amber-400" },
-  SURPRISED: { label: "Surprised", dotClass: "bg-sky-400" },
-  SERIOUS: { label: "Serious", dotClass: "bg-indigo-400" },
-  FOCUSED: { label: "Focused", dotClass: "bg-blue-500" },
-  SAD: { label: "Sympathetic", dotClass: "bg-slate-400" },
-  LAUGHING: { label: "Laughing", dotClass: "bg-emerald-400" },
-  NOTIFICATION: { label: "Attention", dotClass: "bg-violet-400 animate-ping" },
-  SLEEPING: { label: "Resting", dotClass: "bg-slate-400" },
-  SLEEP: { label: "Resting", dotClass: "bg-slate-400" },
-  SLEEPY: { label: "Sleepy", dotClass: "bg-slate-400" },
-  ERROR: { label: "Issue", dotClass: "bg-rose-500" },
+  IDLE: { label: "Online · Ready", dotClass: "bg-[var(--echo-success)]" },
+  LISTENING: { label: "Listening", dotClass: "bg-[var(--echo-accent)] animate-pulse" },
+  THINKING: { label: "Thinking", dotClass: "bg-[var(--echo-warning)] animate-pulse" },
+  SPEAKING: { label: "Speaking", dotClass: "bg-[var(--echo-accent)]" },
+  EXECUTING: { label: "Executing Task", dotClass: "bg-[var(--echo-accent)] animate-pulse" },
+  WORKING: { label: "Working", dotClass: "bg-[var(--echo-accent)]" },
+  HAPPY: { label: "Happy", dotClass: "bg-[var(--echo-success)]" },
+  EXCITED: { label: "Excited", dotClass: "bg-[var(--echo-accent)]" },
+  CURIOUS: { label: "Curious", dotClass: "bg-[var(--echo-fg-muted)]" },
+  CONFUSED: { label: "Clarifying", dotClass: "bg-[var(--echo-warning)]" },
+  SURPRISED: { label: "Surprised", dotClass: "bg-[var(--echo-accent)]" },
+  SERIOUS: { label: "Serious", dotClass: "bg-[var(--echo-fg)]" },
+  FOCUSED: { label: "Focused", dotClass: "bg-[var(--echo-fg)]" },
+  SAD: { label: "Sympathetic", dotClass: "bg-[var(--echo-fg-muted)]" },
+  LAUGHING: { label: "Laughing", dotClass: "bg-[var(--echo-success)]" },
+  NOTIFICATION: { label: "Attention", dotClass: "bg-[var(--echo-accent)]" },
+  SLEEPING: { label: "Resting", dotClass: "bg-[var(--echo-fg-muted)]" },
+  SLEEP: { label: "Resting", dotClass: "bg-[var(--echo-fg-muted)]" },
+  SLEEPY: { label: "Sleepy", dotClass: "bg-[var(--echo-fg-muted)]" },
+  ERROR: { label: "Issue", dotClass: "bg-[var(--echo-danger)]" },
 };
 
 export function CharacterRenderer({
@@ -97,9 +97,9 @@ export function CharacterRenderer({
       <div style={{ width: size, height: size }} className="relative flex items-center justify-center">
         {renderMode === "artwork" ? (
           <motion.div
-            animate={{ y: [0, -3 * intensityScale, 0] }}
-            transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
-            className="relative h-full w-full overflow-hidden rounded-full border-2 border-sky-400/50 bg-[#080B14] shadow-[0_0_28px_rgba(56,189,248,0.28)]"
+            animate={{ y: [0, -2 * intensityScale, 0] }}
+            transition={{ duration: 3.6, repeat: Infinity, ease: "easeInOut" }}
+            className="relative h-full w-full overflow-hidden rounded-2xl border border-[var(--echo-border-strong)] bg-[#141517]"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img

@@ -187,9 +187,9 @@ function StudioInner({
             <Card
               key={c.id}
               onClick={() => handleSelectCharacter(c.id)}
-              className={`cursor-pointer p-4 transition-all ${
+              className={`cursor-pointer p-4 transition-colors ${
                 isActive
-                  ? "border-sky-500/60 bg-sky-500/10 shadow-md"
+                  ? "border-[var(--echo-accent)] bg-[var(--echo-accent-soft)]"
                   : "hover:border-[var(--echo-border-strong)]"
               }`}
             >
@@ -198,7 +198,7 @@ function StudioInner({
                   <h2 className="text-sm font-semibold">{c.name}</h2>
                   <p className="text-xs text-[var(--echo-fg-muted)] mt-0.5">{c.tagline}</p>
                 </div>
-                {isActive && <Badge tone="blue">Active</Badge>}
+                {isActive && <Badge tone="accent">Active</Badge>}
               </div>
               <p className="mt-2 text-xs text-[var(--echo-fg-muted)]">{c.description}</p>
               <div className="mt-3 flex flex-wrap gap-1.5">
@@ -214,10 +214,10 @@ function StudioInner({
           <img
             src="/characters/echo-reference.jpg"
             alt="ECHO Official Character Reference Sheet"
-            className="h-24 w-36 rounded-xl object-cover border border-sky-500/30 shrink-0"
+            className="h-24 w-36 rounded-md object-cover border border-[var(--echo-border)] shrink-0"
           />
           <div className="space-y-1">
-            <div className="text-xs font-semibold text-sky-400">Authoritative Character Sheet</div>
+            <div className="text-xs font-semibold text-[var(--echo-accent)]">Authoritative Character Sheet</div>
             <p className="text-[11px] text-[var(--echo-fg-muted)] leading-relaxed">
               Layered dark-navy hair, violet-blue eyes, black futuristic hoodie with electric-blue E emblem, neck headphones &amp; silver pendant.
             </p>
@@ -226,27 +226,27 @@ function StudioInner({
       </div>
 
       {activeCharacter?.is_prototype_ip && activeCharacter.licensing_notice && (
-        <Card className="flex items-start gap-3 border-pink-500/30 bg-pink-500/10 p-4 text-xs">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-pink-400" />
+        <Card className="flex items-start gap-3 border-[var(--echo-warning)]/30 bg-amber-500/10 p-4 text-xs">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--echo-warning)]" />
           <div className="space-y-1">
-            <span className="font-semibold text-pink-200">Intellectual Property & Licensing Notice</span>
+            <span className="font-semibold text-[var(--echo-fg)]">Intellectual Property & Licensing Notice</span>
             <p className="text-[var(--echo-fg-muted)]">{activeCharacter.licensing_notice}</p>
           </div>
         </Card>
       )}
 
       <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
-        {/* Live Character Preview & 11-State Tester */}
+        {/* Live Character Preview & State Tester */}
         <Card className="p-6 flex flex-col items-center space-y-5">
           <div className="flex w-full items-center justify-between gap-2 text-xs">
             <span className="font-medium text-[var(--echo-fg-muted)]">Render Engine</span>
-            <div className="inline-flex rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-subtle)] p-0.5">
+            <div className="inline-flex rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-subtle)] p-0.5">
               <button
                 type="button"
                 onClick={() => setAppearance((prev) => ({ ...prev, renderMode: "2d" }))}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                className={`rounded px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
                   effectiveRenderMode === "2d"
-                    ? "bg-violet-600 text-white"
+                    ? "bg-[var(--echo-ink-btn-bg)] text-[var(--echo-ink-btn-fg)]"
                     : "text-[var(--echo-fg-muted)] hover:text-[var(--echo-fg)]"
                 }`}
               >
@@ -255,9 +255,9 @@ function StudioInner({
               <button
                 type="button"
                 onClick={() => setAppearance((prev) => ({ ...prev, renderMode: "3d" }))}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                className={`rounded px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
                   effectiveRenderMode === "3d"
-                    ? "bg-sky-600 text-white"
+                    ? "bg-[var(--echo-ink-btn-bg)] text-[var(--echo-ink-btn-fg)]"
                     : "text-[var(--echo-fg-muted)] hover:text-[var(--echo-fg)]"
                 }`}
               >
@@ -266,9 +266,9 @@ function StudioInner({
               <button
                 type="button"
                 onClick={() => setAppearance((prev) => ({ ...prev, renderMode: "artwork" }))}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                className={`rounded px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
                   effectiveRenderMode === "artwork"
-                    ? "bg-indigo-600 text-white"
+                    ? "bg-[var(--echo-ink-btn-bg)] text-[var(--echo-ink-btn-fg)]"
                     : "text-[var(--echo-fg-muted)] hover:text-[var(--echo-fg)]"
                 }`}
               >
@@ -277,18 +277,20 @@ function StudioInner({
             </div>
           </div>
 
-          <CharacterRenderer
-            character={activeCharacter}
-            preference={{
-              ...(activePreference as CharacterPreference),
-              custom_name: customName,
-              animation_intensity: intensity,
-              appearance_config_json: appearance,
-            }}
-            state={animationState}
-            speakingAmplitude={speakingAmplitude}
-            size={230}
-          />
+          <div className="w-full rounded-lg bg-[#141517] py-4 flex justify-center border border-black/15">
+            <CharacterRenderer
+              character={activeCharacter}
+              preference={{
+                ...(activePreference as CharacterPreference),
+                custom_name: customName,
+                animation_intensity: intensity,
+                appearance_config_json: appearance,
+              }}
+              state={animationState}
+              speakingAmplitude={speakingAmplitude}
+              size={220}
+            />
+          </div>
 
           <div className="flex w-full gap-2">
             <Button
@@ -323,9 +325,9 @@ function StudioInner({
                 <button
                   key={st}
                   onClick={() => setAnimationState(st)}
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                  className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
                     animationState === st
-                      ? "bg-violet-600 text-white"
+                      ? "bg-[var(--echo-accent)] text-white"
                       : "bg-[var(--echo-bg-subtle)] text-[var(--echo-fg-muted)] hover:text-[var(--echo-fg)]"
                   }`}
                 >
@@ -366,7 +368,7 @@ function StudioInner({
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs font-medium text-[var(--echo-fg-muted)]">
                 <span>Speaking Speed</span>
-                <span className="font-mono text-violet-400">{speakingSpeed}x</span>
+                <span className="font-mono text-[var(--echo-accent)]">{speakingSpeed}x</span>
               </div>
               <input
                 type="range"
@@ -375,7 +377,7 @@ function StudioInner({
                 step={0.05}
                 value={speakingSpeed}
                 onChange={(e) => setSpeakingSpeed(parseFloat(e.target.value))}
-                className="w-full accent-violet-500 cursor-pointer"
+                className="w-full accent-[var(--echo-accent)] cursor-pointer"
               />
             </div>
 
@@ -444,7 +446,7 @@ function StudioInner({
           {Object.keys(schemaFields).length > 0 && (
             <div className="space-y-3 border-t border-[var(--echo-border)] pt-4">
               <div className="flex items-center gap-2 text-xs font-semibold">
-                <Sparkles className="h-3.5 w-3.5 text-pink-400" />
+                <Sparkles className="h-3.5 w-3.5 text-[var(--echo-accent)]" />
                 <span>Appearance Customizer</span>
               </div>
               <div className="grid gap-3 sm:grid-cols-3">
@@ -493,9 +495,9 @@ function StudioInner({
                   onClick={() =>
                     setPersonality(p.id as CharacterPreference["personality_preset"])
                   }
-                  className={`rounded-xl border p-2.5 text-left transition-colors cursor-pointer ${
+                  className={`rounded-md border p-2.5 text-left transition-colors cursor-pointer ${
                     personality === p.id
-                      ? "border-violet-500/60 bg-violet-500/15"
+                      ? "border-[var(--echo-accent)] bg-[var(--echo-accent-soft)]"
                       : "border-[var(--echo-border)] hover:bg-[var(--echo-bg-subtle)]"
                   }`}
                 >

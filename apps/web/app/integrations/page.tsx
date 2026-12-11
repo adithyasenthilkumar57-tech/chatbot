@@ -107,7 +107,7 @@ export default function IntegrationsAndPermissionsPage() {
       {/* Operation Mode Selector */}
       <Card className="p-5 space-y-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
-          <Shield className="h-4 w-4 text-violet-400" />
+          <Shield className="h-4 w-4 text-[var(--echo-accent)]" />
           <span>Computer Assistance Operation Mode</span>
         </div>
         <div className="grid gap-3 md:grid-cols-3">
@@ -120,15 +120,15 @@ export default function IntegrationsAndPermissionsPage() {
                   await echoApi.updateSettings({ operation_mode: m.id });
                   await refreshAll();
                 }}
-                className={`rounded-2xl border p-4 text-left transition-all cursor-pointer ${
+                className={`rounded-lg border p-4 text-left transition-colors cursor-pointer ${
                   active
-                    ? "border-violet-500 bg-violet-500/15 shadow-sm"
+                    ? "border-[var(--echo-accent)] bg-[var(--echo-accent-soft)]"
                     : "border-[var(--echo-border)] hover:bg-[var(--echo-bg-subtle)]"
                 }`}
               >
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold">{m.label}</span>
-                  {active && <Badge tone="violet">Active</Badge>}
+                  {active && <Badge tone="accent">Active</Badge>}
                 </div>
                 <p className="mt-1.5 text-xs text-[var(--echo-fg-muted)]">{m.desc}</p>
               </button>
@@ -141,7 +141,7 @@ export default function IntegrationsAndPermissionsPage() {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="p-5 space-y-4">
           <div className="flex items-center gap-2 text-sm font-semibold">
-            <BarChart3 className="h-4 w-4 text-sky-400" />
+            <BarChart3 className="h-4 w-4 text-[var(--echo-accent)]" />
             <span>Usage Dashboard</span>
           </div>
           {usage && (
