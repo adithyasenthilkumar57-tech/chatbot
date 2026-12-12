@@ -92,8 +92,24 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     const rawText = await res.text().catch(() => "");
     if (rawText) {
       try {
-        const data = JSON.parse(rawText) as { detail?: string; message?: string; error?: string };
-        detail = data.detail || data.message || data.error || detail;
+        const data = JSON.parse(rawText) as {
+          detail?: string | Array<{ loc?: Array<string | number>; msg?: string }>;
+          message?: string;
+          error?: string;
+        };
+        if (Array.isArray(data.detail)) {
+          const msgs = data.detail
+            .map((item) => {
+              const loc = Array.isArray(item.loc)
+                ? item.loc.filter((seg) => seg !== "body").join(".")
+                : "";
+              return loc && item.msg ? `${loc}: ${item.msg}` : item.msg || "";
+            })
+            .filter(Boolean);
+          detail = msgs.length > 0 ? msgs.join("; ") : detail;
+        } else {
+          detail = data.detail || data.message || data.error || detail;
+        }
       } catch {
         const cleaned = rawText
           .replace(/<[^>]+>/g, " ")
@@ -422,7 +438,18 @@ async function consumeSseStream(
   handlers: StreamEventHandlers
 ): Promise<void> {
   if (!res.ok || !res.body) {
-    throw new Error(`Streaming request failed (${res.status})`);
+    let detail = `Streaming request failed (${res.status})`;
+    const rawText = await res.text().catch(() => "");
+    if (rawText) {
+      try {
+        const data = JSON.parse(rawText) as { detail?: string; message?: string };
+        if (typeof data.detail === "string") detail = data.detail;
+        else if (typeof data.message === "string") detail = data.message;
+      } catch {
+        // fallback to status message
+      }
+    }
+    throw new Error(detail);
   }
 
   const reader = res.body.getReader();

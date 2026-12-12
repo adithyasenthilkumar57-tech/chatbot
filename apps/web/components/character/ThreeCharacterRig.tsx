@@ -50,16 +50,23 @@ export function ThreeCharacterRig({
 
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
-      liveRef.current.pointerX = (e.clientX / window.innerWidth - 0.5) * 2;
-      liveRef.current.pointerY = (e.clientY / window.innerHeight - 0.5) * 2;
+      if (window.innerWidth > 0 && window.innerHeight > 0) {
+        liveRef.current.pointerX = (e.clientX / window.innerWidth - 0.5) * 2;
+        liveRef.current.pointerY = (e.clientY / window.innerHeight - 0.5) * 2;
+      }
     };
     window.addEventListener("mousemove", onMove, { passive: true });
     return () => window.removeEventListener("mousemove", onMove);
   }, []);
 
+  const auraGlowKey = String(appearanceConfig?.auraGlow || "ice-cyan");
+  const outfitThemeKey = String(appearanceConfig?.outfitTheme || "neural-lattice");
+  const ringsEnabled = appearanceConfig?.hairOrnaments !== false;
+
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
+    let disposed = false;
 
     let renderer: THREE.WebGLRenderer | null = null;
     try {
@@ -98,9 +105,9 @@ export function ThreeCharacterRig({
     const rootGroup = new THREE.Group();
     scene.add(rootGroup);
 
-    const auraChoice = String(appearanceConfig.auraGlow || "ice-cyan");
-    const coreStyle = String(appearanceConfig.outfitTheme || "neural-lattice");
-    const showRings = appearanceConfig.hairOrnaments !== false;
+    const auraChoice = auraGlowKey;
+    const coreStyle = outfitThemeKey;
+    const showRings = ringsEnabled;
 
     const baseAccentHex =
       auraChoice === "indigo-pulse"
@@ -206,12 +213,15 @@ export function ThreeCharacterRig({
       loader.load(
         modelUrl,
         (gltf) => {
+          if (disposed) return;
           rootGroup.clear();
           gltf.scene.scale.setScalar(1.1);
           rootGroup.add(gltf.scene);
         },
         undefined,
-        () => {}
+        () => {
+          if (!disposed) setWebglFailed(true);
+        }
       );
     }
 
@@ -307,12 +317,17 @@ export function ThreeCharacterRig({
     animate();
 
     return () => {
+      disposed = true;
       cancelAnimationFrame(rafId);
       disposableGeos.forEach((g) => g.dispose());
       disposableMats.forEach((m) => m.dispose());
-      renderer?.dispose();
+      if (renderer) {
+        renderer.domElement.remove();
+        renderer.dispose();
+        renderer.forceContextLoss();
+      }
     };
-  }, [size, modelUrl, appearanceConfig]);
+  }, [size, modelUrl, auraGlowKey, outfitThemeKey, ringsEnabled]);
 
   if (webglFailed) {
     return <>{fallback}</>;

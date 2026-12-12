@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import platform
 import shlex
+import shutil
 import subprocess
 from threading import Lock, Thread
 import time
@@ -71,8 +72,8 @@ def _validate_command(command: str) -> str:
     for blocked in _BLOCKED_FRAGMENTS:
         if blocked in lower:
             raise ValueError(f"Blocked dangerous terminal pattern detected: '{blocked.strip()}'.")
-    if any(ch in cleaned for ch in ("&&", "||", ";", "`", "$(")):
-        raise ValueError("Chained or subshell operators (&&, ||, ;, $(), backticks) are disallowed for safety. Run single explicit commands.")
+    if any(ch in cleaned for ch in ("&&", "||", ";", "`", "$(", "\n", "\r", ">")):
+        raise ValueError("Chained, redirection, multiline, or subshell operators are disallowed for safety. Run single explicit commands.")
     if "|" in cleaned:
         raise ValueError("Piped shell commands are restricted for safety.")
 
@@ -151,7 +152,12 @@ class DevServerManager:
         if not work_dir.is_dir():
             raise ValueError(f"Working directory not found: {work_dir}")
 
-        argv = shlex.split(validated_cmd, posix=False) if platform.system() == "Windows" else shlex.split(validated_cmd)
+        argv = shlex.split(validated_cmd, posix=True)
+        resolved_bin = shutil.which(argv[0]) or argv[0]
+        if platform.system() == "Windows" and resolved_bin.lower().endswith((".cmd", ".bat")):
+            argv = ["cmd.exe", "/d", "/s", "/c", resolved_bin, *argv[1:]]
+        else:
+            argv[0] = resolved_bin
         proc = subprocess.Popen(
             argv,
             cwd=work_dir,
@@ -163,6 +169,10 @@ class DevServerManager:
         server_id = f"srv-{uuid4().hex[:8]}"
         entry = ManagedDevServer(server_id=server_id, name=name or validated_cmd[:30], command=validated_cmd, cwd=str(work_dir), process=proc)
         with self._lock:
+            if len(self._servers) > 25:
+                stopped_ids = [sid for sid, s in self._servers.items() if s.process.poll() is not None]
+                for sid in stopped_ids[:-10]:
+                    del self._servers[sid]
             self._servers[server_id] = entry
 
         Thread(target=self._pump_logs, args=(entry,), daemon=True).start()
@@ -202,7 +212,15 @@ class DevServerManager:
         if not entry:
             return {"ok": False, "verified": False, "error": f"Unknown dev server '{server_id}'."}
         if entry.process.poll() is None:
-            entry.process.terminate()
+            if platform.system() == "Windows":
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(entry.process.pid)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+            else:
+                entry.process.terminate()
             try:
                 entry.process.wait(timeout=5)
             except subprocess.TimeoutExpired:

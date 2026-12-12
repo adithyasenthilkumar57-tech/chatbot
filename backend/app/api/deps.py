@@ -71,3 +71,26 @@ async def get_optional_current_user(
     if user is None or not user.is_active:
         return None
     return user
+
+
+async def ensure_owned_record(
+    db: AsyncSession,
+    model,
+    record_id: str | None,
+    user_id: str,
+    label: str = "Record",
+) -> str | None:
+    """Verify an optional foreign key ID exists and belongs to the authenticated user."""
+    if not record_id:
+        return None
+    row = (
+        await db.execute(
+            select(model.id).where(model.id == record_id, model.user_id == user_id).limit(1)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"{label} not found or access denied.",
+        )
+    return record_id

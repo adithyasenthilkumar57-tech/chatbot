@@ -59,32 +59,66 @@ export default function TasksPage() {
     };
   }, []);
 
+  const [busyTask, setBusyTask] = useState(false);
+  const [busyReminder, setBusyReminder] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
-    await echoApi.createTask({
-      title,
-      priority,
-      category,
-      project_id: projectId || null,
-      due_at: dueAt ? new Date(dueAt).toISOString() : null,
-    });
-    setTitle("");
-    setDueAt("");
-    await loadAll();
+    if (!title.trim() || busyTask) return;
+    setError(null);
+    let parsedDue: string | null = null;
+    if (dueAt) {
+      const d = new Date(dueAt);
+      if (Number.isNaN(d.getTime())) {
+        setError("Enter a valid due date/time.");
+        return;
+      }
+      parsedDue = d.toISOString();
+    }
+    setBusyTask(true);
+    try {
+      await echoApi.createTask({
+        title,
+        priority,
+        category,
+        project_id: projectId || null,
+        due_at: parsedDue,
+      });
+      setTitle("");
+      setDueAt("");
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create task.");
+    } finally {
+      setBusyTask(false);
+    }
   };
 
   const handleCreateReminder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!remTitle.trim() || !remAt) return;
-    await echoApi.createReminder({
-      title: remTitle,
-      remind_at: new Date(remAt).toISOString(),
-      confirmed_by_user: true,
-    });
-    setRemTitle("");
-    setRemAt("");
-    await loadAll();
+    if (!remTitle.trim() || !remAt || busyReminder) return;
+    setError(null);
+    const d = new Date(remAt);
+    if (Number.isNaN(d.getTime())) {
+      setError("Enter a valid reminder date/time.");
+      return;
+    }
+    setBusyReminder(true);
+    try {
+      await echoApi.createReminder({
+        title: remTitle,
+        remind_at: d.toISOString(),
+        confirmed_by_user: true,
+      });
+      setRemTitle("");
+      setRemAt("");
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not schedule reminder.");
+    } finally {
+      setBusyReminder(false);
+    }
   };
 
   return (
@@ -106,6 +140,12 @@ export default function TasksPage() {
           </div>
         )}
       </div>
+
+      {error && (
+        <div className="rounded-md border border-[var(--echo-danger)]/35 bg-[var(--echo-danger)]/10 px-3 py-2 text-xs text-[var(--echo-danger)]">
+          {error}
+        </div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[1.3fr_0.9fr]">
         {/* Tasks Column */}
@@ -151,9 +191,9 @@ export default function TasksPage() {
                 type="datetime-local"
                 value={dueAt}
                 onChange={(e) => setDueAt(e.target.value)}
-                className="flex-1 text-xs"
+                className="min-w-0 flex-1 text-xs"
               />
-              <Button type="submit">
+              <Button type="submit" disabled={busyTask || !title.trim()} className="shrink-0">
                 <Plus className="h-4 w-4" /> Add
               </Button>
             </div>
@@ -174,10 +214,15 @@ export default function TasksPage() {
                   >
                     <button
                       onClick={async () => {
-                        await echoApi.updateTask(t.id, {
-                          status: done ? "todo" : "completed",
-                        });
-                        await loadAll();
+                        setError(null);
+                        try {
+                          await echoApi.updateTask(t.id, {
+                            status: done ? "todo" : "completed",
+                          });
+                          await loadAll();
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : "Could not update task.");
+                        }
                       }}
                       className="flex items-center gap-3 text-left flex-1 min-w-0 cursor-pointer"
                     >
@@ -202,8 +247,13 @@ export default function TasksPage() {
                       </Badge>
                       <button
                         onClick={async () => {
-                          await echoApi.deleteTask(t.id);
-                          await loadAll();
+                          setError(null);
+                          try {
+                            await echoApi.deleteTask(t.id);
+                            await loadAll();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Could not delete task.");
+                          }
                         }}
                         className="text-[var(--echo-fg-muted)] hover:text-[var(--echo-danger)] cursor-pointer"
                       >
@@ -236,9 +286,12 @@ export default function TasksPage() {
                 type="datetime-local"
                 value={remAt}
                 onChange={(e) => setRemAt(e.target.value)}
+                className="min-w-0 flex-1 text-xs"
                 required
               />
-              <Button type="submit">Schedule</Button>
+              <Button type="submit" disabled={busyReminder || !remTitle.trim() || !remAt} className="shrink-0">
+                Schedule
+              </Button>
             </div>
           </form>
 
@@ -267,8 +320,13 @@ export default function TasksPage() {
                       <Button
                         size="sm"
                         onClick={async () => {
-                          await echoApi.confirmReminder(r.id);
-                          await loadAll();
+                          setError(null);
+                          try {
+                            await echoApi.confirmReminder(r.id);
+                            await loadAll();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Could not confirm reminder.");
+                          }
                         }}
                       >
                         <Check className="h-3 w-3" /> Confirm

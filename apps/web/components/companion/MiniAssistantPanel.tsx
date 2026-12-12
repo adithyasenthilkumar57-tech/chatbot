@@ -57,13 +57,21 @@ export function MiniAssistantPanel({
   const [streaming, setStreaming] = useState(false);
   const [attachedIds, setAttachedIds] = useState<string[]>([]);
   const [attachedNames, setAttachedNames] = useState<string[]>([]);
+  const [panelError, setPanelError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const tmpIdCounterRef = useRef(0);
 
   const sendPrompt = async (text: string) => {
     const trimmed = text.trim();
-    if (!trimmed || streaming || !user) return;
+    if (!trimmed || streaming) return;
+    if (!user) {
+      setPanelError("Sign in to chat with ECHO.");
+      return;
+    }
+    setPanelError(null);
     setInput("");
     setStreaming(true);
+    let tempBotId: string | null = null;
 
     try {
       let convId = effectiveConvId;
@@ -76,21 +84,25 @@ export function MiniAssistantPanel({
         setActiveConvId(conv.id);
       }
 
+      tmpIdCounterRef.current += 1;
+      const tmpUserId = `tmp-u-${tmpIdCounterRef.current}`;
       const tempUserMsg: ChatMessage = {
-        id: `tmp-u-${Date.now()}`,
+        id: tmpUserId,
         conversation_id: convId,
         role: "user",
         content: trimmed,
         metadata_json: {},
         token_count: 0,
-        created_at: new Date().toISOString(),
+        created_at: "",
       };
-      const tempBotId = `tmp-a-${Date.now()}`;
+      tmpIdCounterRef.current += 1;
+      tempBotId = `tmp-a-${tmpIdCounterRef.current}`;
+      const botIdSnapshot = tempBotId;
       setMessages((prev) => [
         ...prev,
         tempUserMsg,
         {
-          id: tempBotId,
+          id: botIdSnapshot,
           conversation_id: convId!,
           role: "assistant",
           content: "",
@@ -113,7 +125,7 @@ export function MiniAssistantPanel({
           onToken: (token) => {
             fullReply += token;
             setMessages((prev) =>
-              prev.map((m) => (m.id === tempBotId ? { ...m, content: fullReply } : m))
+              prev.map((m) => (m.id === botIdSnapshot ? { ...m, content: fullReply } : m))
             );
           },
           onDone: async () => {
@@ -126,7 +138,7 @@ export function MiniAssistantPanel({
           onError: (err) => {
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === tempBotId ? { ...m, content: err.message } : m
+                m.id === botIdSnapshot ? { ...m, content: err.message } : m
               )
             );
           },
@@ -134,6 +146,14 @@ export function MiniAssistantPanel({
       );
       if (fullReply) {
         voice.speakText(fullReply);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not send message.";
+      setPanelError(msg);
+      if (tempBotId) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === tempBotId && !m.content ? { ...m, content: msg } : m))
+        );
       }
     } finally {
       setStreaming(false);
@@ -177,35 +197,56 @@ export function MiniAssistantPanel({
   const handleFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const uploaded = await echoApi.uploadFile(file);
-    setAttachedIds((prev) => [...prev, uploaded.id]);
-    setAttachedNames((prev) => [...prev, uploaded.filename]);
+    if (!user) {
+      setPanelError("Sign in before uploading files.");
+      e.target.value = "";
+      return;
+    }
+    setPanelError(null);
+    try {
+      const uploaded = await echoApi.uploadFile(file);
+      setAttachedIds((prev) => [...prev, uploaded.id]);
+      setAttachedNames((prev) => [...prev, uploaded.filename]);
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : "File upload failed.");
+    } finally {
+      e.target.value = "";
+    }
   };
 
   const handleExplainScreen = async () => {
-    const res = await screen.captureAndAnalyze(
-      "Explain what I am looking at right now and suggest helpful next steps.",
-      effectiveConvId,
-      isDesktop ? "desktop" : "browser"
-    );
-    if (res && effectiveConvId) {
-      const updated = await echoApi.listMessages(effectiveConvId);
-      setMessages(updated);
-      voice.speakText(res.explanation);
-    } else if (res) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `scr-${Date.now()}`,
-          conversation_id: "screen",
-          role: "assistant",
-          content: res.explanation,
-          metadata_json: {},
-          token_count: 0,
-          created_at: new Date().toISOString(),
-        },
-      ]);
-      voice.speakText(res.explanation);
+    if (!user) {
+      setPanelError("Sign in before analyzing your screen.");
+      return;
+    }
+    setPanelError(null);
+    try {
+      const res = await screen.captureAndAnalyze(
+        "Explain what I am looking at right now and suggest helpful next steps.",
+        effectiveConvId,
+        isDesktop ? "desktop" : "browser"
+      );
+      if (res && effectiveConvId) {
+        const updated = await echoApi.listMessages(effectiveConvId);
+        setMessages(updated);
+        voice.speakText(res.explanation);
+      } else if (res) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `scr-${Date.now()}`,
+            conversation_id: "screen",
+            role: "assistant",
+            content: res.explanation,
+            metadata_json: {},
+            token_count: 0,
+            created_at: new Date().toISOString(),
+          },
+        ]);
+        voice.speakText(res.explanation);
+      }
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : "Screen explanation failed.");
     }
   };
 
@@ -346,6 +387,11 @@ export function MiniAssistantPanel({
 
       {/* Action Bar + Input */}
       <div className="border-t border-[var(--echo-border)] p-3 space-y-2">
+        {(panelError || screen.error || voice.errorMessage) && (
+          <p className="text-[11px] text-[var(--echo-danger)]">
+            {panelError || screen.error || voice.errorMessage}
+          </p>
+        )}
         {attachedNames.length > 0 && (
           <div className="flex flex-wrap gap-1">
             {attachedNames.map((n, idx) => (

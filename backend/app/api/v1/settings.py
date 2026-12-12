@@ -1,6 +1,7 @@
 """User profile, settings, Gemini API key vault, and model catalog routes."""
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from urllib.parse import urlparse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -126,12 +127,23 @@ async def update_settings_route(
     return serialize_user_settings(row, key_info, groq_info)
 
 
+def _validate_provider_base_url(url: str) -> str:
+    parsed = urlparse(url.strip())
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc or not parsed.hostname:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Provider URL must use http:// or https://.")
+    host = parsed.hostname.strip().lower()
+    if host in {"169.254.169.254", "metadata.google.internal"}:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cloud metadata endpoints are blocked.")
+    return url.strip()
+
+
 @router.post("/settings/test-local-llm")
 async def test_local_llm_endpoint(
     payload: LocalLlmTestRequest,
     _user: User = Depends(get_current_user),
 ):
-    return await check_openai_compatible_health(payload.base_url)
+    safe_url = _validate_provider_base_url(payload.base_url)
+    return await check_openai_compatible_health(safe_url)
 
 
 @router.get("/settings/modes")
@@ -312,14 +324,17 @@ async def test_ai_provider_connection(
 
     if payload.provider == "ollama":
         row = (await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))).scalar_one_or_none()
-        url = (payload.base_url or (row.ollama_base_url if row else None) or "http://localhost:11434").strip()
+        url = _validate_provider_base_url(
+            payload.base_url or (row.ollama_base_url if row else None) or "http://localhost:11434"
+        )
         res = await check_ollama_status(url)
         return {"provider": "ollama", **res}
 
     url = (payload.base_url or "").strip()
     if not url:
         return {"provider": "local_llm", "connected": False, "error": "Base URL is required."}
-    res = await check_openai_compatible_health(url)
+    safe_url = _validate_provider_base_url(url)
+    res = await check_openai_compatible_health(safe_url)
     return {"provider": "local_llm", **res}
 
 

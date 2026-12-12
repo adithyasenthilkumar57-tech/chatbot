@@ -1,5 +1,6 @@
 """System telemetry, open desktop windows, and permission-gated OS controls."""
 
+import asyncio
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,15 +18,17 @@ router = APIRouter(prefix="/system", tags=["system"])
 
 @router.get("/telemetry")
 async def read_system_telemetry(_user: User = Depends(get_current_user)):
+    telemetry = await asyncio.to_thread(get_system_telemetry)
     return {
-        "telemetry": get_system_telemetry(),
+        "telemetry": telemetry,
         "allowlisted_apps": sorted(ALLOWLISTED_APPS.keys()),
     }
 
 
 @router.get("/windows")
 async def read_open_windows(_user: User = Depends(get_current_user)):
-    return {"windows": list_open_windows()}
+    windows = list_open_windows()
+    return {"windows": windows}
 
 
 @router.post("/volume")

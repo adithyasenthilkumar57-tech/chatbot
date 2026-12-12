@@ -20,6 +20,8 @@ import { Badge, Button, Card, Input, Textarea } from "@/components/ui/primitives
 
 export default function SettingsPage() {
   const { user, settings, theme, toggleTheme, refreshAll, logout } = useEcho();
+  const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   return (
     <SettingsInner
       key={`${user?.id || "anon"}-${settings?.preferred_model || ""}-${settings?.preferred_groq_model || ""}-${settings?.ai_provider || "gemini"}-${settings?.provider_mode || "auto"}`}
@@ -29,6 +31,10 @@ export default function SettingsPage() {
       toggleTheme={toggleTheme}
       refreshAll={refreshAll}
       logout={logout}
+      saveFeedback={saveFeedback}
+      setSaveFeedback={setSaveFeedback}
+      saveError={saveError}
+      setSaveError={setSaveError}
     />
   );
 }
@@ -40,6 +46,10 @@ function SettingsInner({
   toggleTheme,
   refreshAll,
   logout,
+  saveFeedback,
+  setSaveFeedback,
+  saveError,
+  setSaveError,
 }: {
   user: EchoUser | null;
   settings: UserSettings | null;
@@ -47,6 +57,10 @@ function SettingsInner({
   toggleTheme: () => Promise<void>;
   refreshAll: () => Promise<void>;
   logout: () => Promise<void>;
+  saveFeedback: string | null;
+  setSaveFeedback: (msg: string | null) => void;
+  saveError: string | null;
+  setSaveError: (msg: string | null) => void;
 }) {
   const [displayName, setDisplayName] = useState(user?.profile?.display_name || "");
   const [occupation, setOccupation] = useState(user?.profile?.occupation || "");
@@ -99,7 +113,6 @@ function SettingsInner({
   const [ollamaTestMsg, setOllamaTestMsg] = useState<string | null>(null);
   const [validateLive, setValidateLive] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
 
   const loadProviders = () => {
     echoApi
@@ -130,6 +143,7 @@ function SettingsInner({
     e.preventDefault();
     setSaving(true);
     setSaveFeedback(null);
+    setSaveError(null);
     try {
       await echoApi.updateProfile({ display_name: displayName, occupation, bio });
       await echoApi.updateSettings({
@@ -150,6 +164,8 @@ function SettingsInner({
       await refreshAll();
       loadProviders();
       setSaveFeedback("All AI provider priorities & settings saved.");
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Could not save settings.");
     } finally {
       setSaving(false);
     }
@@ -266,9 +282,17 @@ function SettingsInner({
                 onClick={async () => {
                   setGeminiTestMsg("Testing Gemini API...");
                   setGeminiErrMsg(null);
-                  const r = await echoApi.testAiConnection("gemini");
-                  if (r.connected) setGeminiTestMsg(`Connected! ${r.models?.length ?? 0} models reachable.`);
-                  else setGeminiErrMsg(r.error || "Gemini connection failed.");
+                  try {
+                    const r = await echoApi.testAiConnection("gemini");
+                    if (r.connected) setGeminiTestMsg(`Connected! ${r.models?.length ?? 0} models reachable.`);
+                    else {
+                      setGeminiTestMsg(null);
+                      setGeminiErrMsg(r.error || "Gemini connection failed.");
+                    }
+                  } catch (err) {
+                    setGeminiTestMsg(null);
+                    setGeminiErrMsg(err instanceof Error ? err.message : "Gemini test failed.");
+                  }
                 }}
               >
                 Test Connection
@@ -279,9 +303,14 @@ function SettingsInner({
                   type="button"
                   variant="danger"
                   onClick={async () => {
-                    await echoApi.clearGeminiKey();
-                    await refreshAll();
-                    loadProviders();
+                    setGeminiErrMsg(null);
+                    try {
+                      await echoApi.clearGeminiKey();
+                      await refreshAll();
+                      loadProviders();
+                    } catch (err) {
+                      setGeminiErrMsg(err instanceof Error ? err.message : "Could not remove Gemini key.");
+                    }
                   }}
                 >
                   Remove
@@ -289,8 +318,8 @@ function SettingsInner({
               )}
             </div>
           </form>
-          {geminiTestMsg && <p className="text-[11px] text-emerald-400">{geminiTestMsg}</p>}
-          {geminiErrMsg && <p className="text-[11px] text-rose-400">{geminiErrMsg}</p>}
+          {geminiTestMsg && <p className="text-[11px] text-[var(--echo-success)]">{geminiTestMsg}</p>}
+          {geminiErrMsg && <p className="text-[11px] text-[var(--echo-danger)]">{geminiErrMsg}</p>}
         </Card>
 
         {/* Groq Status & Key Vault */}
@@ -326,9 +355,17 @@ function SettingsInner({
                 onClick={async () => {
                   setGroqTestMsg("Testing Groq API...");
                   setGroqErrMsg(null);
-                  const r = await echoApi.testAiConnection("groq");
-                  if (r.connected) setGroqTestMsg(`Connected! Live catalogue: ${r.models?.length ?? 0} models.`);
-                  else setGroqErrMsg(r.error || "Groq connection failed.");
+                  try {
+                    const r = await echoApi.testAiConnection("groq");
+                    if (r.connected) setGroqTestMsg(`Connected! Live catalogue: ${r.models?.length ?? 0} models.`);
+                    else {
+                      setGroqTestMsg(null);
+                      setGroqErrMsg(r.error || "Groq connection failed.");
+                    }
+                  } catch (err) {
+                    setGroqTestMsg(null);
+                    setGroqErrMsg(err instanceof Error ? err.message : "Groq connection test failed.");
+                  }
                 }}
               >
                 Test Connection
@@ -339,9 +376,14 @@ function SettingsInner({
                   type="button"
                   variant="danger"
                   onClick={async () => {
-                    await echoApi.clearGroqKey();
-                    await refreshAll();
-                    loadProviders();
+                    setGroqErrMsg(null);
+                    try {
+                      await echoApi.clearGroqKey();
+                      await refreshAll();
+                      loadProviders();
+                    } catch (err) {
+                      setGroqErrMsg(err instanceof Error ? err.message : "Could not remove Groq key.");
+                    }
                   }}
                 >
                   Remove
@@ -349,8 +391,8 @@ function SettingsInner({
               )}
             </div>
           </form>
-          {groqTestMsg && <p className="text-[11px] text-emerald-400">{groqTestMsg}</p>}
-          {groqErrMsg && <p className="text-[11px] text-rose-400">{groqErrMsg}</p>}
+          {groqTestMsg && <p className="text-[11px] text-[var(--echo-success)]">{groqTestMsg}</p>}
+          {groqErrMsg && <p className="text-[11px] text-[var(--echo-danger)]">{groqErrMsg}</p>}
         </Card>
 
         {/* Local Ollama Card */}
@@ -378,19 +420,23 @@ function SettingsInner({
             variant="secondary"
             onClick={async () => {
               setOllamaTestMsg("Detecting Ollama...");
-              const r = await echoApi.testAiConnection("ollama", ollamaBaseUrl);
-              setOllamaTestMsg(
-                r.connected
-                  ? `Running! Found: ${(r.models || []).slice(0, 4).join(", ") || "no models pulled yet"}`
-                  : r.error || "Ollama not reachable locally."
-              );
-              loadProviders();
+              try {
+                const r = await echoApi.testAiConnection("ollama", ollamaBaseUrl);
+                setOllamaTestMsg(
+                  r.connected
+                    ? `Running! Found: ${(r.models || []).slice(0, 4).join(", ") || "no models pulled yet"}`
+                    : r.error || "Ollama not reachable locally."
+                );
+                loadProviders();
+              } catch (err) {
+                setOllamaTestMsg(err instanceof Error ? err.message : "Could not probe Ollama.");
+              }
             }}
           >
             Test Local Ollama
           </Button>
           {(ollamaTestMsg || ollamaInfo?.last_error) && (
-            <p className={`text-[11px] ${ollamaInfo?.connected ? "text-emerald-400" : "text-[var(--echo-fg-muted)]"}`}>
+            <p className={`text-[11px] ${ollamaInfo?.connected ? "text-[var(--echo-success)]" : "text-[var(--echo-fg-muted)]"}`}>
               {ollamaTestMsg || ollamaInfo?.last_error}
             </p>
           )}
@@ -488,7 +534,10 @@ function SettingsInner({
                 onChange={(e) => setPreferredGroqModel(e.target.value)}
                 className="h-10 w-full rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-xs"
               >
-                {(groqInfo?.models || []).map((m) => (
+                {(groqInfo?.models && groqInfo.models.length > 0
+                  ? groqInfo.models
+                  : [{ id: preferredGroqModel || "llama-3.3-70b-versatile", label: preferredGroqModel || "Llama 3.3 70B Versatile" }]
+                ).map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.label}
                   </option>
@@ -583,7 +632,8 @@ function SettingsInner({
             </label>
           </div>
 
-          {saveFeedback && <p className="text-xs text-emerald-400">{saveFeedback}</p>}
+          {saveFeedback && <p className="text-xs text-[var(--echo-success)]">{saveFeedback}</p>}
+          {saveError && <p className="text-xs text-[var(--echo-danger)]">{saveError}</p>}
 
           <Button type="submit" disabled={saving}>
             <Save className="h-4 w-4" /> {saving ? "Saving..." : "Save AI Provider & Profile Settings"}
@@ -605,8 +655,12 @@ function SettingsInner({
             variant="danger"
             onClick={async () => {
               if (window.confirm("Permanently delete your ECHO account and all stored data?")) {
-                await echoApi.deleteAccount();
-                await logout();
+                try {
+                  await echoApi.deleteAccount();
+                  await logout();
+                } catch (err) {
+                  setSaveError(err instanceof Error ? err.message : "Could not delete account.");
+                }
               }
             }}
           >

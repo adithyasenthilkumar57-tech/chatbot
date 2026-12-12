@@ -192,7 +192,10 @@ async def init_db_models() -> None:
                     )
         elif dialect == "postgresql":
             for col_name, col_def in _USER_SETTINGS_NEW_COLUMNS:
-                pg_def = col_def.replace("DEFAULT 1", "DEFAULT TRUE")
+                if col_name == "provider_priority_json":
+                    pg_def = "JSON NOT NULL DEFAULT '[\"gemini\",\"groq\",\"ollama\"]'::json"
+                else:
+                    pg_def = col_def.replace("DEFAULT 1", "DEFAULT TRUE")
                 await conn.execute(
                     text(
                         f"ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS {col_name} {pg_def}"

@@ -57,6 +57,10 @@ export function CharacterRenderer({
     | "balanced"
     | "expressive";
   const intensityScale = intensity === "calm" ? 0.5 : intensity === "expressive" ? 1.3 : 1.0;
+  const stableAppearanceConfig = React.useMemo(
+    () => preference?.appearance_config_json || {},
+    [preference?.appearance_config_json]
+  );
 
   const vectorRig = (
     <VectorCharacterRig
@@ -64,13 +68,13 @@ export function CharacterRenderer({
       state={state}
       speakingAmplitude={speakingAmplitude}
       intensity={intensity}
-      appearanceConfig={preference?.appearance_config_json || {}}
+      appearanceConfig={stableAppearanceConfig}
       size={size}
     />
   );
 
   const renderMode = String(
-    preference?.appearance_config_json?.renderMode ||
+    stableAppearanceConfig?.renderMode ||
       (character?.renderer_type === "vector-rig" ? "2d" : "3d")
   );
 
@@ -83,7 +87,7 @@ export function CharacterRenderer({
       onClick={onClick}
     >
       <div style={{ width: size, height: size }} className="relative flex items-center justify-center">
-        {renderMode === "minimal" || renderMode === "artwork" ? (
+        {renderMode === "minimal" || renderMode === "artwork" || renderMode === "2d" ? (
           <motion.div
             animate={{ scale: state === "SPEAKING" ? [1, 1.04, 1] : [1, 1.015, 1] }}
             transition={{ duration: state === "SPEAKING" ? 0.5 : 3.2, repeat: Infinity }}
@@ -99,7 +103,7 @@ export function CharacterRenderer({
             speakingAmplitude={speakingAmplitude}
             intensityScale={intensityScale}
             palette={character?.appearance_schema_json?.palette}
-            appearanceConfig={preference?.appearance_config_json || {}}
+            appearanceConfig={stableAppearanceConfig}
             size={size}
             fallback={vectorRig}
           />

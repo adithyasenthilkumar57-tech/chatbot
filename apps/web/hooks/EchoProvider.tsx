@@ -81,8 +81,12 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
       const token = getSessionToken();
       let resolvedUser: EchoUser | null = null;
       if (token) {
-        resolvedUser = await echoApi.me();
-      } else {
+        resolvedUser = await echoApi.me().catch(() => null);
+        if (!resolvedUser) {
+          setSessionToken(null);
+        }
+      }
+      if (!resolvedUser) {
         const sess = await echoApi.session().catch(() => ({
           authenticated: false,
           user: null,
@@ -122,8 +126,8 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
       }
 
       const [prefs, convs, agentStat] = await Promise.all([
-        echoApi.listCharacterPrefs(),
-        echoApi.listConversations(),
+        echoApi.listCharacterPrefs().catch(() => [] as CharacterPreference[]),
+        echoApi.listConversations().catch(() => [] as Conversation[]),
         echoApi.getDesktopAgentStatus().catch(() => null),
       ]);
       setDesktopAgentStatus(agentStat);
@@ -132,9 +136,13 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
       setPreferences(prefs);
       setConversations(convs);
       applyTheme(resolvedUser.settings?.theme);
-      if (resolvedUser.settings?.pause_companion) {
-        setAnimationState("SLEEPING");
-      }
+      setAnimationState((prev) =>
+        resolvedUser.settings?.pause_companion
+          ? "SLEEPING"
+          : prev === "SLEEPING"
+          ? "IDLE"
+          : prev
+      );
     } catch {
       setSessionToken(null);
       setUser(null);
@@ -145,7 +153,7 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
 
   const refreshDesktopAgentStatus = useCallback(async () => {
     const stat = await echoApi.getDesktopAgentStatus().catch(() => null);
-    if (stat) setDesktopAgentStatus(stat);
+    setDesktopAgentStatus(stat);
   }, []);
 
   useEffect(() => {

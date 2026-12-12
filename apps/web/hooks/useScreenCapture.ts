@@ -45,25 +45,38 @@ export function useScreenCapture() {
           });
           const track = stream.getVideoTracks()[0];
           const video = document.createElement("video");
+          video.muted = true;
+          video.playsInline = true;
           video.srcObject = stream;
-          await video.play();
+          try {
+            await video.play();
+            if (video.videoWidth === 0) {
+              await new Promise<void>((resolve) => {
+                const timer = setTimeout(resolve, 600);
+                video.onloadeddata = () => {
+                  clearTimeout(timer);
+                  resolve();
+                };
+              });
+            }
 
-          const canvas = document.createElement("canvas");
-          canvas.width = video.videoWidth || 1280;
-          canvas.height = video.videoHeight || 720;
-          const ctx = canvas.getContext("2d");
-          ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const canvas = document.createElement("canvas");
+            canvas.width = video.videoWidth || 1280;
+            canvas.height = video.videoHeight || 720;
+            const ctx = canvas.getContext("2d");
+            ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-          // Immediately stop screen-share track after single permitted frame!
-          track.stop();
-          stream.getTracks().forEach((t) => t.stop());
-
-          const dataUrl = canvas.toDataURL("image/png");
-          setLastPreviewUrl(dataUrl);
-          imageBase64 = dataUrl.split(",")[1] || "";
+            const dataUrl = canvas.toDataURL("image/png");
+            setLastPreviewUrl(dataUrl);
+            imageBase64 = dataUrl.split(",")[1] || "";
+          } finally {
+            track?.stop();
+            stream.getTracks().forEach((t) => t.stop());
+            video.srcObject = null;
+          }
         }
 
-        if (!lastPreviewUrl && imageBase64) {
+        if (method === "desktop" && imageBase64) {
           setLastPreviewUrl(`data:image/png;base64,${imageBase64}`);
         }
 
@@ -87,7 +100,7 @@ export function useScreenCapture() {
         setScreenCaptureActive(false);
       }
     },
-    [lastPreviewUrl, setAnimationState, setScreenCaptureActive, settings]
+    [setAnimationState, setScreenCaptureActive, settings]
   );
 
   return {

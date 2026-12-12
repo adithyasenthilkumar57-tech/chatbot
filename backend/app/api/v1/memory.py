@@ -4,10 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import ensure_owned_record, get_current_user
 from app.database.session import get_db
 from app.memory.service import SensitiveMemoryRejectedError, create_memory
 from app.models.memory import Memory
+from app.models.productivity import Project
 from app.models.user import User, UserSettings
 from app.schemas.all import MemoryCreate, MemoryOut, MemoryUpdate
 from app.services.audit import record_audit
@@ -39,6 +40,7 @@ async def create_memory_route(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    await ensure_owned_record(db, Project, payload.project_id, user.id, "Project")
     try:
         mem = await create_memory(
             db,

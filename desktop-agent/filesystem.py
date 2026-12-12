@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -45,7 +46,8 @@ def search_files(query: str, directory: str | None = None, limit: int = 40) -> d
     cap = max(1, min(limit, 100))
 
     for root in roots:
-        for current, dirs, files in root.walk(on_error=lambda _: None):
+        for current_str, dirs, files in os.walk(root):
+            current = Path(current_str)
             dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")]
             for name in files:
                 if q in name.lower():
@@ -92,7 +94,8 @@ def search_file_contents(
     scanned_files = 0
 
     for root in roots:
-        for current, dirs, files in root.walk(on_error=lambda _: None):
+        for current_str, dirs, files in os.walk(root):
+            current = Path(current_str)
             dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")]
             for name in files:
                 p = current / name
@@ -338,6 +341,7 @@ def organize_directory(raw_path: str, dry_run: bool = False) -> dict[str, Any]:
         raise ValueError(f"Path is not a directory: {target}")
 
     planned: list[dict[str, str]] = []
+    moved_count = 0
     for item in sorted(target.iterdir()):
         if not item.is_file() or item.name.startswith("."):
             continue
@@ -354,12 +358,13 @@ def organize_directory(raw_path: str, dry_run: bool = False) -> dict[str, Any]:
             dest_dir.mkdir(exist_ok=True)
             if not dest.exists():
                 shutil.move(str(item), str(dest))
+                moved_count += 1
 
     return {
         "ok": True,
         "verified": True,
         "directory": str(target),
         "dry_run": dry_run,
-        "moved_count": 0 if dry_run else len(planned),
+        "moved_count": moved_count,
         "items": planned[:80],
     }

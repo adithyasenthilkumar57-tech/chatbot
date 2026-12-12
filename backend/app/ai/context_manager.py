@@ -28,12 +28,15 @@ async def assemble_user_context(
 
     pref = (
         await db.execute(
-            select(CharacterPreference).where(
+            select(CharacterPreference)
+            .where(
                 CharacterPreference.user_id == user.id,
                 CharacterPreference.is_active.is_(True),
             )
+            .order_by(CharacterPreference.updated_at.desc())
+            .limit(1)
         )
-    ).scalar_one_or_none()
+    ).scalars().first()
     char = None
     if pref:
         char = (

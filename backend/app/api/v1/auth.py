@@ -101,11 +101,11 @@ async def register(
 
     existing = (
         await db.execute(
-            select(User).where(
-                or_(User.email == email_norm, User.username == username_norm)
-            )
+            select(User)
+            .where(or_(User.email == email_norm, User.username == username_norm))
+            .limit(1)
         )
-    ).scalar_one_or_none()
+    ).scalars().first()
     if existing is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

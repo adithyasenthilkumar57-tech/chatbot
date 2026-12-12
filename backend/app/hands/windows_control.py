@@ -257,16 +257,58 @@ def open_url_in_browser(url: str) -> dict[str, Any]:
     return {"opened": False, "url": parsed.geturl(), "note": "Browser launch is local-only."}
 
 
+def _validate_public_http_url(raw_url: str) -> str:
+    import ipaddress
+    import socket
+
+    parsed = urlparse(raw_url.strip())
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc or not parsed.hostname:
+        raise ValueError("Only http/https URLs are permitted.")
+    host = parsed.hostname.strip().lower()
+    if host in {"localhost", "127.0.0.1", "0.0.0.0", "::1", "169.254.169.254"}:
+        raise ValueError("Internal/metadata addresses cannot be fetched via browser reader.")
+    try:
+        ip_obj = ipaddress.ip_address(host)
+        if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast:
+            raise ValueError("Private or internal IP addresses cannot be fetched via browser reader.")
+    except ValueError as exc:
+        if "Private" in str(exc) or "Internal" in str(exc):
+            raise
+        try:
+            infos = socket.getaddrinfo(host, None)
+            for info in infos:
+                addr = info[4][0].split("%")[0]
+                resolved = ipaddress.ip_address(addr)
+                if (
+                    resolved.is_private
+                    or resolved.is_loopback
+                    or resolved.is_link_local
+                    or resolved.is_reserved
+                    or resolved.is_multicast
+                ):
+                    raise ValueError("Resolved address targets a private or internal network.")
+        except socket.gaierror:
+            pass
+    return parsed.geturl()
+
+
 async def fetch_webpage_summary_text(url: str) -> dict[str, Any]:
     """Fetch and strip text from a validated public HTTP/HTTPS webpage for Research Mode."""
-    parsed = urlparse(url.strip())
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise ValueError("Only http/https URLs are permitted.")
-    if parsed.hostname in {"localhost", "127.0.0.1", "0.0.0.0", "169.254.169.254"}:
-        raise ValueError("Internal/metadata addresses cannot be fetched via browser reader.")
+    target_url = _validate_public_http_url(url)
 
-    async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
-        resp = await client.get(parsed.geturl(), headers={"User-Agent": "ECHO-Companion/1.0"})
+    async with httpx.AsyncClient(timeout=12.0, follow_redirects=False) as client:
+        current_url = target_url
+        resp = None
+        for _ in range(4):
+            current_url = _validate_public_http_url(current_url)
+            resp = await client.get(current_url, headers={"User-Agent": "ECHO-Companion/1.0"})
+            if resp.status_code in {301, 302, 303, 307, 308} and resp.headers.get("location"):
+                from urllib.parse import urljoin
+
+                current_url = urljoin(current_url, resp.headers["location"])
+                continue
+            break
+        assert resp is not None
         resp.raise_for_status()
         import re
         html = resp.text[:150000]
@@ -274,7 +316,7 @@ async def fetch_webpage_summary_text(url: str) -> dict[str, Any]:
         cleaned = re.sub(r"<[^>]+>", " ", cleaned)
         cleaned = re.sub(r"\s+", " ", cleaned).strip()[:12000]
         return {
-            "url": parsed.geturl(),
+            "url": current_url,
             "status_code": resp.status_code,
-            "isolated_content": sanitize_untrusted_text(cleaned, source_label=parsed.netloc),
+            "isolated_content": sanitize_untrusted_text(cleaned, source_label=urlparse(current_url).netloc),
         }

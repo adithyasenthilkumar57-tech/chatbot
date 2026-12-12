@@ -62,27 +62,37 @@ async def update_active_character_preference(
                     CharacterPreference.character_id == target_char_id,
                 )
             )
-        ).scalar_one_or_none()
+        ).scalars().first()
     else:
         pref = (
             await db.execute(
-                select(CharacterPreference).where(
+                select(CharacterPreference)
+                .where(
                     CharacterPreference.user_id == user.id,
                     CharacterPreference.is_active.is_(True),
                 )
+                .order_by(CharacterPreference.updated_at.desc())
+                .limit(1)
             )
-        ).scalar_one_or_none()
+        ).scalars().first()
 
+    created_new = False
     if pref is None:
         if not target_char_id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No active character found.")
-        char = (await db.execute(select(Character).where(Character.id == target_char_id))).scalar_one_or_none()
+        char = (await db.execute(select(Character).where(Character.id == target_char_id))).scalars().first()
         if char is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Character not found.")
         pref = CharacterPreference(user_id=user.id, character_id=char.id, is_active=True)
         db.add(pref)
+        await db.flush()
+        created_new = True
 
-    if payload.is_active:
+    for field, val in payload.model_dump(exclude_none=True, exclude={"character_id"}).items():
+        setattr(pref, field, val)
+
+    if payload.is_active or (created_new and payload.is_active is not False):
+        pref.is_active = True
         all_prefs = (
             await db.execute(
                 select(CharacterPreference).where(CharacterPreference.user_id == user.id)
@@ -90,9 +100,6 @@ async def update_active_character_preference(
         ).scalars().all()
         for p in all_prefs:
             p.is_active = p.id == pref.id
-
-    for field, val in payload.model_dump(exclude_none=True, exclude={"character_id"}).items():
-        setattr(pref, field, val)
 
     await db.commit()
     await db.refresh(pref)

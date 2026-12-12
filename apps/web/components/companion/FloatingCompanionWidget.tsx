@@ -63,6 +63,10 @@ export function FloatingCompanionWidget({
             onDone: () => {
               if (reply) voice.speakText(reply);
             },
+            onError: (err) => {
+              setQuickReply(err.message || "AI provider unavailable.");
+              setAnimationState("ERROR");
+            },
           }
         );
       } catch {
@@ -125,7 +129,7 @@ export function FloatingCompanionWidget({
   const content = (
     <div
       className="group relative flex flex-col items-center select-none"
-      style={{ transform: `scale(${scale})`, transformOrigin: "bottom right" }}
+      style={{ transform: `scale(${scale})`, transformOrigin: standaloneWindow ? "center" : "bottom right" }}
       data-tauri-drag-region={standaloneWindow ? "" : undefined}
     >
       {/* Contextual Bubble */}
@@ -179,7 +183,7 @@ export function FloatingCompanionWidget({
             title={voice.isListening ? "Stop listening" : "Speak to ECHO"}
             className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors cursor-pointer ${
               voice.isListening
-                ? "bg-[var(--echo-accent)] text-white"
+                ? "bg-[var(--echo-accent)] text-[var(--echo-accent-fg)]"
                 : "text-[var(--echo-fg)] hover:bg-[var(--echo-bg-subtle)]"
             }`}
           >
@@ -237,7 +241,7 @@ export function FloatingCompanionWidget({
     <motion.div
       drag
       dragMomentum={false}
-      className="fixed bottom-6 right-6 z-40 cursor-grab active:cursor-grabbing"
+      className="fixed bottom-20 lg:bottom-6 right-4 lg:right-6 z-40 cursor-grab active:cursor-grabbing"
     >
       {content}
     </motion.div>

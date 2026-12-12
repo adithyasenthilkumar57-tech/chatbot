@@ -13,11 +13,11 @@ from pypdf import PdfReader
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import ensure_owned_record, get_current_user
 from app.core.config import get_settings
 from app.database.session import get_db
 from app.models.conversation import Attachment
-from app.models.productivity import ProjectFile
+from app.models.productivity import Project, ProjectFile
 from app.models.user import User
 from app.services.audit import record_audit
 
@@ -136,7 +136,8 @@ async def upload_file(
             detail=f"File exceeds {settings.echo_max_upload_mb}MB limit.",
         )
 
-    safe_name = Path(file.filename or "upload.bin").name
+    await ensure_owned_record(db, Project, project_id, user.id, "Project")
+    safe_name = Path(file.filename or "upload.bin").name[:220]
     upload_dir = settings.storage_path / "users" / user.id / "uploads"
     upload_dir.mkdir(parents=True, exist_ok=True)
     stored_path = (upload_dir / f"{uuid4()}_{safe_name}").resolve()
@@ -144,16 +145,16 @@ async def upload_file(
     digest = hashlib.sha256(raw).hexdigest()
 
     ext = Path(safe_name).suffix.lower()
-    content_type = file.content_type or "application/octet-stream"
+    content_type = (file.content_type or "application/octet-stream")[:120]
     preview = _extract_attachment_preview(raw, ext, content_type)
 
     att = Attachment(
         user_id=user.id,
-        filename=safe_name,
-        content_type=file.content_type or "application/octet-stream",
+        filename=safe_name[:255],
+        content_type=content_type,
         size_bytes=len(raw),
         sha256=digest,
-        storage_path=str(stored_path),
+        storage_path=str(stored_path)[:512],
         is_untrusted_source=True,
         extracted_text_preview=preview,
     )

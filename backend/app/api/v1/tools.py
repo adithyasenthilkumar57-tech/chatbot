@@ -4,8 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import ensure_owned_record, get_current_user
 from app.database.session import get_db
+from app.models.conversation import Conversation
 from app.models.governance import ActionApproval, AuditLog, Permission, ToolExecution
 from app.models.user import User, UserSettings
 from app.permissions.engine import ALLOWLISTED_TOOLS
@@ -96,6 +97,7 @@ async def propose_tool(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    await ensure_owned_record(db, Conversation, payload.conversation_id, user.id, "Conversation")
     return await propose_or_execute_tool(
         db,
         user_id=user.id,

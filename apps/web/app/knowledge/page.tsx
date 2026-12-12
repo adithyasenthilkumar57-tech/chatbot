@@ -9,7 +9,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { echoApi, getApiBaseUrl } from "@/services/api";
+import { echoApi, getApiBaseUrl, getSessionToken } from "@/services/api";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui/primitives";
 
 type SourceItem = Awaited<ReturnType<typeof echoApi.listKnowledgeSources>>["sources"][number];
@@ -120,22 +120,37 @@ export default function KnowledgeBasePage() {
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!searchQuery.trim()) return;
-    const res = await echoApi.searchKnowledge(searchQuery.trim());
-    setSearchHits(res.results);
+    setNotice(null);
+    try {
+      const res = await echoApi.searchKnowledge(searchQuery.trim());
+      setSearchHits(res.results);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Knowledge search failed.");
+    }
   };
 
   const handleDownloadJsonl = async () => {
-    const res = await fetch(`${getApiBaseUrl()}/knowledge/export-finetuning`, {
-      credentials: "include",
-    });
-    if (!res.ok) return;
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "echo-finetuning-dataset.jsonl";
-    a.click();
-    URL.revokeObjectURL(url);
+    setNotice(null);
+    try {
+      const token = getSessionToken();
+      const res = await fetch(`${getApiBaseUrl()}/api/v1/knowledge/export-finetuning`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: "include",
+      });
+      if (!res.ok) {
+        setNotice(`Could not export JSONL (${res.status}).`);
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "echo-finetuning-dataset.jsonl";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "JSONL export failed.");
+    }
   };
 
   return (
@@ -289,8 +304,13 @@ export default function KnowledgeBasePage() {
                     size="icon"
                     variant="ghost"
                     onClick={async () => {
-                      await echoApi.deleteKnowledgeSource(src.id);
-                      await loadSources();
+                      setNotice(null);
+                      try {
+                        await echoApi.deleteKnowledgeSource(src.id);
+                        await loadSources();
+                      } catch (err) {
+                        setNotice(err instanceof Error ? err.message : "Could not delete source.");
+                      }
                     }}
                   >
                     <Trash2 className="h-3.5 w-3.5 text-rose-400" />

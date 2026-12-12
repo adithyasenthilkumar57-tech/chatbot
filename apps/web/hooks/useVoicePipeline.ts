@@ -32,6 +32,14 @@ export function useVoicePipeline(options: VoicePipelineOptions = {}) {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const lipSyncTimerRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const blobUrlRef = useRef<string | null>(null);
+
+  const revokeAudioUrl = useCallback(() => {
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+    }
+  }, []);
 
   const stopLipSync = useCallback(() => {
     if (lipSyncTimerRef.current !== null) {
@@ -51,13 +59,14 @@ export function useVoicePipeline(options: VoicePipelineOptions = {}) {
       audioRef.current.currentTime = 0;
       audioRef.current = null;
     }
+    revokeAudioUrl();
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: "interrupt" }));
     }
     stopLipSync();
     setIsSpeaking(false);
     setAnimationState(isListening ? "LISTENING" : "IDLE");
-  }, [isListening, setAnimationState, stopLipSync]);
+  }, [isListening, revokeAudioUrl, setAnimationState, stopLipSync]);
 
   const stopListening = useCallback(() => {
     try {
@@ -109,6 +118,7 @@ export function useVoicePipeline(options: VoicePipelineOptions = {}) {
           }
           const blob = new Blob([bytes], { type: res.mime_type || "audio/wav" });
           const url = URL.createObjectURL(blob);
+          blobUrlRef.current = url;
           const audio = new Audio(url);
           audio.playbackRate = speed;
           audioRef.current = audio;
@@ -118,6 +128,9 @@ export function useVoicePipeline(options: VoicePipelineOptions = {}) {
             const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
             const ctx = audioCtxRef.current || new Ctx();
             audioCtxRef.current = ctx;
+            if (ctx.state === "suspended") {
+              await ctx.resume().catch(() => {});
+            }
             const src = ctx.createMediaElementSource(audio);
             const analyser = ctx.createAnalyser();
             analyser.fftSize = 64;
@@ -134,7 +147,6 @@ export function useVoicePipeline(options: VoicePipelineOptions = {}) {
             };
             lipSyncTimerRef.current = requestAnimationFrame(tick);
           } catch {
-            // Fallback smooth cadence if AudioContext blocked
             let t = 0;
             const tick = () => {
               t += 0.18;
@@ -145,13 +157,27 @@ export function useVoicePipeline(options: VoicePipelineOptions = {}) {
           }
 
           audio.onended = () => {
-            URL.revokeObjectURL(url);
+            revokeAudioUrl();
+            audioRef.current = null;
             stopLipSync();
             setIsSpeaking(false);
             setAnimationState("IDLE");
           };
-          await audio.play();
-          return;
+          audio.onerror = () => {
+            revokeAudioUrl();
+            audioRef.current = null;
+            stopLipSync();
+            setIsSpeaking(false);
+            setAnimationState("IDLE");
+          };
+          try {
+            await audio.play();
+            return;
+          } catch {
+            stopLipSync();
+            revokeAudioUrl();
+            audioRef.current = null;
+          }
         }
       } catch {
         // gracefully fall through to Web Speech API
@@ -191,6 +217,7 @@ export function useVoicePipeline(options: VoicePipelineOptions = {}) {
       activePreference,
       interruptSpeech,
       isMuted,
+      revokeAudioUrl,
       setAnimationState,
       setSpeakingAmplitude,
       settings,
@@ -276,6 +303,7 @@ export function useVoicePipeline(options: VoicePipelineOptions = {}) {
         };
         rec.onend = () => {
           setIsListening(false);
+          setAnimationState(isSpeaking ? "SPEAKING" : "IDLE");
           setStatusMessage("Microphone idle");
         };
         recognitionRef.current = rec;
@@ -302,16 +330,25 @@ export function useVoicePipeline(options: VoicePipelineOptions = {}) {
         const blob = new Blob(chunks, { type: "audio/webm" });
         setAnimationState("THINKING");
         setStatusMessage("Transcribing speech...");
-        const res = await echoApi.transcribeAudio(
-          blob,
-          activePreference?.language || "en-US"
-        );
-        if (res.text) {
-          options.onUserTranscript?.(res.text);
-        } else if (res.error) {
-          setErrorMessage(res.error);
+        try {
+          const res = await echoApi.transcribeAudio(
+            blob,
+            activePreference?.language || "en-US"
+          );
+          if (res.text) {
+            options.onUserTranscript?.(res.text);
+          } else if (res.error) {
+            setErrorMessage(res.error);
+          }
+          setStatusMessage("Microphone ready");
+        } catch (err) {
+          setErrorMessage(err instanceof Error ? err.message : "Speech transcription failed.");
+          setStatusMessage("Transcription failed");
+        } finally {
+          mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+          mediaStreamRef.current = null;
+          setAnimationState("IDLE");
         }
-        setAnimationState("IDLE");
       };
       mediaRecorderRef.current = recorder;
       recorder.start();
@@ -334,10 +371,21 @@ export function useVoicePipeline(options: VoicePipelineOptions = {}) {
   // Connect optional Gemini Live real-time WebSocket session
   const connectLiveSession = useCallback(() => {
     const token = getSessionToken();
-    if (!token) return;
+    if (!token) {
+      setErrorMessage("Sign in with an active token to open Gemini Live voice.");
+      return;
+    }
     if (!settings?.mic_permission_granted) {
       setErrorMessage("Enable Microphone Permission before starting Gemini Live voice.");
       return;
+    }
+    if (wsRef.current) {
+      try {
+        wsRef.current.close();
+      } catch {
+        // ignore
+      }
+      wsRef.current = null;
     }
 
     const ws = new WebSocket(`${getWsBaseUrl()}/api/v1/voice/ws/live?token=${encodeURIComponent(token)}`);
@@ -360,13 +408,21 @@ export function useVoicePipeline(options: VoicePipelineOptions = {}) {
           options.onAssistantTranscript?.(msg.text);
         } else if (msg.type === "state" && msg.animation_state) {
           setAnimationState(msg.animation_state);
+        } else if (msg.type === "turn_complete") {
+          setIsSpeaking(false);
+          setAnimationState("IDLE");
         } else if (msg.type === "interrupted") {
           stopLipSync();
           setIsSpeaking(false);
         }
       } catch {
-        // ignore
+        // ignore malformed frame
       }
+    };
+    ws.onerror = () => {
+      setLiveConnected(false);
+      setVoiceMode("standard");
+      setErrorMessage("Live WebSocket connection error. Switched back to standard speech pipeline.");
     };
     ws.onclose = () => {
       setLiveConnected(false);
@@ -376,7 +432,9 @@ export function useVoicePipeline(options: VoicePipelineOptions = {}) {
   const disconnectLiveSession = useCallback(() => {
     if (wsRef.current) {
       try {
-        wsRef.current.send(JSON.stringify({ type: "close" }));
+        if (wsRef.current.readyState === WebSocket.OPEN) {
+          wsRef.current.send(JSON.stringify({ type: "close" }));
+        }
         wsRef.current.close();
       } catch {
         // ignore
@@ -389,10 +447,35 @@ export function useVoicePipeline(options: VoicePipelineOptions = {}) {
 
   useEffect(() => {
     return () => {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+      revokeAudioUrl();
+      if (audioCtxRef.current && audioCtxRef.current.state !== "closed") {
+        audioCtxRef.current.close().catch(() => {});
+      }
       stopLipSync();
       disconnectLiveSession();
     };
-  }, [disconnectLiveSession, stopLipSync]);
+  }, [disconnectLiveSession, revokeAudioUrl, stopLipSync]);
 
   return {
     isListening,

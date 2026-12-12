@@ -136,3 +136,32 @@ def test_terminal_allowlist_and_emergency_stop() -> None:
         assert blocked.json()["ok"] is False
         client.post("/emergency-resume", headers=headers)
         assert not EMERGENCY_STOP_EVENT.is_set()
+
+
+def test_long_audit_arguments_and_telemetry_resilience() -> None:
+    headers = {**_auth_headers(), "Origin": "http://localhost:3000"}
+    with TestClient(app) as client:
+        sandbox_dir = get_agent_settings().data_path / "sandbox" / "audit_trunc_test"
+        long_content = "A" * 5000
+        created = client.post(
+            "/execute",
+            json={
+                "action": "create_file",
+                "arguments": {"path": str(sandbox_dir / "big.txt"), "content": long_content},
+            },
+            headers=headers,
+        )
+        assert created.status_code == 200
+        assert created.json()["ok"] is True
+
+        # Ensure /audit deserializes cleanly without JSONDecodeError even on >4000 char arguments
+        audit_resp = client.get("/audit", headers=headers)
+        assert audit_resp.status_code == 200
+        assert len(audit_resp.json()["logs"]) >= 1
+
+        # Cleanup sandbox file cleanly
+        client.post(
+            "/execute",
+            json={"action": "delete_path", "arguments": {"path": str(sandbox_dir / "big.txt")}, "confirmed": True},
+            headers=headers,
+        )

@@ -95,6 +95,17 @@ def _summarize_action(tool_name: str, args: dict[str, Any]) -> str:
     return f"Execute {tool_name}"
 
 
+def _raise_if_agent_rejected(res: dict[str, Any] | None, action: str) -> None:
+    if res is not None and not res.get("ok"):
+        raise RuntimeError(str(res.get("error") or f"Desktop Agent rejected '{action}'."))
+
+
+def _normalize_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
 async def _relay_or_raise(
     agent_action: str,
     arguments: dict[str, Any],
@@ -126,12 +137,14 @@ async def _run_tool_logic(
 ) -> dict[str, Any]:
     if tool_name == "get_system_telemetry":
         relayed = await dispatch_to_desktop_agent("system_telemetry", {}, user_id=user_id)
+        _raise_if_agent_rejected(relayed, "system_telemetry")
         if relayed and relayed.get("ok"):
             return relayed
         return get_system_telemetry()
 
     if tool_name == "list_open_windows":
         relayed = await dispatch_to_desktop_agent("list_windows", {}, user_id=user_id)
+        _raise_if_agent_rejected(relayed, "list_windows")
         if relayed and relayed.get("ok"):
             return relayed
         return {"windows": list_open_windows()}
@@ -140,6 +153,7 @@ async def _run_tool_logic(
         relayed = await dispatch_to_desktop_agent(
             "list_running_processes", {"limit": int(args.get("limit", 25))}, user_id=user_id
         )
+        _raise_if_agent_rejected(relayed, "list_running_processes")
         if relayed and relayed.get("ok"):
             return relayed
         import psutil
@@ -159,6 +173,7 @@ async def _run_tool_logic(
             {"query": str(args.get("query", "")) or ".", "directory": args.get("directory")},
             user_id=user_id,
         )
+        _raise_if_agent_rejected(relayed, "search_files")
         if relayed and relayed.get("ok"):
             return relayed
         files = search_approved_files(
@@ -178,6 +193,7 @@ async def _run_tool_logic(
             },
             user_id=user_id,
         )
+        _raise_if_agent_rejected(relayed, "search_file_contents")
         if relayed and relayed.get("ok"):
             return relayed
         raise RuntimeError("Content search across local directories requires ECHO Desktop Agent to be connected.")
@@ -185,6 +201,7 @@ async def _run_tool_logic(
     if tool_name == "read_workspace_file":
         filename = str(args.get("filename") or args.get("file_path") or "")
         relayed = await dispatch_to_desktop_agent("read_file", {"path": filename}, user_id=user_id)
+        _raise_if_agent_rejected(relayed, "read_file")
         if relayed and relayed.get("ok"):
             return relayed
         return read_document_or_pdf(user_id, filename)
@@ -193,6 +210,7 @@ async def _run_tool_logic(
         relayed = await dispatch_to_desktop_agent(
             "inspect_project", {"path": args.get("path")}, user_id=user_id
         )
+        _raise_if_agent_rejected(relayed, "inspect_project")
         if relayed and relayed.get("ok"):
             return relayed
         files = search_approved_files(user_id, query="", directory=args.get("path"))
@@ -202,6 +220,7 @@ async def _run_tool_logic(
         relayed = await dispatch_to_desktop_agent(
             "inspect_webpage", {"url": str(args.get("url", ""))}, user_id=user_id
         )
+        _raise_if_agent_rejected(relayed, "inspect_webpage")
         if relayed and relayed.get("ok"):
             return relayed
         return await fetch_webpage_summary_text(str(args.get("url", "")))
@@ -272,7 +291,11 @@ async def _run_tool_logic(
         if not title:
             raise ValueError("Task title is required.")
         due_raw = args.get("due_at")
-        due_dt = datetime.fromisoformat(due_raw) if isinstance(due_raw, str) and due_raw else None
+        due_dt = (
+            _normalize_utc(datetime.fromisoformat(due_raw.replace("Z", "+00:00")))
+            if isinstance(due_raw, str) and due_raw
+            else None
+        )
         task = Task(
             user_id=user_id,
             title=title[:240],
@@ -293,7 +316,7 @@ async def _run_tool_logic(
         remind_raw = str(args.get("remind_at", "")).strip()
         if not title or not remind_raw:
             raise ValueError("Both 'title' and ISO-8601 'remind_at' timestamp are required.")
-        remind_dt = datetime.fromisoformat(remind_raw.replace("Z", "+00:00"))
+        remind_dt = _normalize_utc(datetime.fromisoformat(remind_raw.replace("Z", "+00:00")))
         reminder = Reminder(
             user_id=user_id,
             title=title[:240],
@@ -363,6 +386,7 @@ async def _run_tool_logic(
 
     if tool_name == "open_approved_url":
         relayed = await dispatch_to_desktop_agent("open_website", {"url": str(args.get("url", ""))}, user_id=user_id)
+        _raise_if_agent_rejected(relayed, "open_website")
         if relayed and relayed.get("ok"):
             return relayed
         return open_url_in_browser(str(args.get("url", "")))
@@ -377,6 +401,7 @@ async def _run_tool_logic(
             {"app_name": app_id, "args": [str(target_path)] if target_path else None},
             user_id=user_id,
         )
+        _raise_if_agent_rejected(relayed, "launch_app")
         if relayed and relayed.get("ok"):
             return relayed
         return launch_application(app_id, target_path=str(target_path) if target_path else None)
@@ -390,6 +415,7 @@ async def _run_tool_logic(
             confirmed=True,
             user_id=user_id,
         )
+        _raise_if_agent_rejected(relayed, "control_window")
         if relayed and relayed.get("ok"):
             return relayed
         return control_window(title_q, action_val)

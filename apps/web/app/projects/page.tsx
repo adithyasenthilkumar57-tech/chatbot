@@ -12,6 +12,8 @@ export default function ProjectsPage() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [color, setColor] = useState(COLORS[0]);
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
     setProjects(await echoApi.listProjects());
@@ -32,11 +34,19 @@ export default function ProjectsPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
-    await echoApi.createProject({ name, description, color });
-    setName("");
-    setDescription("");
-    await load();
+    if (!name.trim() || creating) return;
+    setError(null);
+    setCreating(true);
+    try {
+      await echoApi.createProject({ name, description, color });
+      setName("");
+      setDescription("");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create project.");
+    } finally {
+      setCreating(false);
+    }
   };
 
   return (
@@ -64,17 +74,20 @@ export default function ProjectsPage() {
                   key={c}
                   type="button"
                   onClick={() => setColor(c)}
-                  className={`h-7 w-7 rounded-full border-2 cursor-pointer ${
-                    color === c ? "border-white scale-110" : "border-transparent"
+                  className={`h-7 w-7 rounded-full border-2 cursor-pointer transition-transform ${
+                    color === c
+                      ? "border-[var(--echo-fg)] ring-2 ring-[var(--echo-accent)] scale-110"
+                      : "border-transparent"
                   }`}
                   style={{ backgroundColor: c }}
                 />
               ))}
             </div>
-            <Button type="submit">
-              <Plus className="h-4 w-4" /> Create Project
+            <Button type="submit" disabled={creating || !name.trim()}>
+              <Plus className="h-4 w-4" /> {creating ? "Creating..." : "Create Project"}
             </Button>
           </div>
+          {error && <p className="text-xs text-[var(--echo-danger)]">{error}</p>}
           <Textarea
             rows={2}
             value={description}
@@ -111,8 +124,13 @@ export default function ProjectsPage() {
                   <Badge tone="default">{p.status}</Badge>
                   <button
                     onClick={async () => {
-                      await echoApi.deleteProject(p.id);
-                      await load();
+                      setError(null);
+                      try {
+                        await echoApi.deleteProject(p.id);
+                        await load();
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "Could not delete project.");
+                      }
                     }}
                     className="text-[var(--echo-fg-muted)] hover:text-[var(--echo-danger)] cursor-pointer"
                   >

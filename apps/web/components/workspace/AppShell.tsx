@@ -24,6 +24,7 @@ import {
   Plus,
   Search,
   Settings,
+  Sparkles,
   Sun,
   Trash2,
   UserRound,
@@ -43,6 +44,7 @@ export const NAV_GROUPS = [
       { href: "/chat", label: "Chat", icon: MessageSquare },
       { href: "/voice", label: "Voice", icon: AudioLines },
       { href: "/", label: "Overview", icon: Home },
+      { href: "/companion", label: "Companion", icon: Sparkles },
       { href: "/computer", label: "Computer Control", icon: Cpu },
     ],
   },
@@ -96,6 +98,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useEcho();
 
   useEffect(() => {
+    let focusOutTimer: ReturnType<typeof setTimeout> | null = null;
     const onFocusIn = (e: FocusEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -107,7 +110,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       }
     };
     const onFocusOut = () => {
-      setTimeout(() => {
+      if (focusOutTimer) clearTimeout(focusOutTimer);
+      focusOutTimer = setTimeout(() => {
         const active = document.activeElement as HTMLElement | null;
         if (!active || (active.tagName !== "INPUT" && active.tagName !== "TEXTAREA")) {
           setKeyboardOpen(false);
@@ -117,6 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     window.addEventListener("focusin", onFocusIn);
     window.addEventListener("focusout", onFocusOut);
     return () => {
+      if (focusOutTimer) clearTimeout(focusOutTimer);
       window.removeEventListener("focusin", onFocusIn);
       window.removeEventListener("focusout", onFocusOut);
     };
@@ -128,16 +133,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return conversations.filter((c) => c.title.toLowerCase().includes(q));
   }, [conversations, historySearch]);
 
+  const [shellError, setShellError] = useState<string | null>(null);
+
   const handleNewConversation = async () => {
-    const conv = await echoApi
-      .createConversation({ title: "New Conversation", surface: "workspace" })
-      .catch(() => null);
-    if (conv) {
+    setShellError(null);
+    try {
+      const conv = await echoApi.createConversation({
+        title: "New Conversation",
+        surface: "workspace",
+      });
       setActiveConversationId(conv.id);
       await refreshAll();
+      setMobileDrawerOpen(false);
+      router.push("/chat");
+    } catch (err) {
+      setShellError(err instanceof Error ? err.message : "Could not create conversation.");
     }
-    setMobileDrawerOpen(false);
-    router.push("/chat");
   };
 
   if (pathname === "/floating" || pathname === "/mini") {
@@ -158,9 +169,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <p className="text-xs font-medium tracking-wider uppercase text-[var(--echo-fg-muted)]">
             Initializing ECHO
           </p>
-        </div>
-        <div hidden aria-hidden="true">
-          {children}
         </div>
       </div>
     );
@@ -330,12 +338,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         type="button"
                         onClick={async (e) => {
                           e.stopPropagation();
-                          await echoApi.deleteConversation(c.id);
-                          if (activeConversationId === c.id) setActiveConversationId(null);
-                          await refreshAll();
+                          try {
+                            await echoApi.deleteConversation(c.id);
+                            if (activeConversationId === c.id) setActiveConversationId(null);
+                            await refreshAll();
+                          } catch (err) {
+                            setShellError(err instanceof Error ? err.message : "Could not delete conversation.");
+                          }
                         }}
                         title="Delete conversation"
-                        className="opacity-0 group-hover:opacity-100 text-[var(--echo-sidebar-muted)] hover:text-[var(--echo-danger)] cursor-pointer shrink-0"
+                        className="opacity-100 lg:opacity-0 lg:group-hover:opacity-100 text-[var(--echo-sidebar-muted)] hover:text-[var(--echo-danger)] cursor-pointer shrink-0"
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>
@@ -553,8 +565,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               variant="danger"
               title="Emergency Stop: Cancel autonomous runs & reset to OBSERVE mode"
               onClick={async () => {
-                await echoApi.triggerEmergencyStop().catch(() => {});
-                await refreshAll();
+                setShellError(null);
+                try {
+                  await echoApi.triggerEmergencyStop();
+                  await refreshAll();
+                } catch (err) {
+                  setShellError(err instanceof Error ? err.message : "Emergency Stop request failed.");
+                }
               }}
             >
               <OctagonX className="h-3.5 w-3.5" />
@@ -573,6 +590,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Scrollable Workspace Content */}
+        {shellError && (
+          <div className="shrink-0 border-b border-[var(--echo-danger)]/30 bg-[var(--echo-danger)]/10 px-4 py-1.5 text-xs text-[var(--echo-danger)] flex items-center justify-between gap-2">
+            <span>{shellError}</span>
+            <button type="button" onClick={() => setShellError(null)} className="underline cursor-pointer">
+              Dismiss
+            </button>
+          </div>
+        )}
         <main
           className={cn(
             "flex-1 min-h-0 overflow-y-auto overflow-x-hidden",

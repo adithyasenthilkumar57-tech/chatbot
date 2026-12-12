@@ -30,15 +30,18 @@ export function VectorCharacterRig({
   appearanceConfig = {},
   size = 180,
 }: VectorRigProps) {
+  const gradId = React.useId();
   const [gaze, setGaze] = useState({ x: 0, y: 0 });
   const scale = INTENSITY_SCALE[intensity] ?? 1.0;
 
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
-      setGaze({
-        x: Math.max(-1, Math.min(1, (e.clientX / window.innerWidth - 0.5) * 2)),
-        y: Math.max(-1, Math.min(1, (e.clientY / window.innerHeight - 0.5) * 2)),
-      });
+      if (window.innerWidth > 0 && window.innerHeight > 0) {
+        setGaze({
+          x: Math.max(-1, Math.min(1, (e.clientX / window.innerWidth - 0.5) * 2)),
+          y: Math.max(-1, Math.min(1, (e.clientY / window.innerHeight - 0.5) * 2)),
+        });
+      }
     };
     window.addEventListener("mousemove", onMove, { passive: true });
     return () => window.removeEventListener("mousemove", onMove);
@@ -82,7 +85,7 @@ export function VectorCharacterRig({
         transition={{ duration: 0.25, ease: "easeOut" }}
       >
         <defs>
-          <radialGradient id="echoCoreRadial" cx="45%" cy="40%" r="60%">
+          <radialGradient id={gradId} cx="45%" cy="40%" r="60%">
             <stop offset="0%" stopColor={accent} stopOpacity="0.45" />
             <stop offset="55%" stopColor="#161B26" stopOpacity="0.95" />
             <stop offset="100%" stopColor="#0A0C12" stopOpacity="1" />
@@ -132,7 +135,7 @@ export function VectorCharacterRig({
           cx="100"
           cy="100"
           r="46"
-          fill="url(#echoCoreRadial)"
+          fill={`url(#${gradId})`}
           stroke={accent}
           strokeOpacity="0.5"
           strokeWidth="1.2"

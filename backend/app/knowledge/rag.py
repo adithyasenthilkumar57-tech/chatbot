@@ -82,19 +82,24 @@ async def ingest_csv_or_qa_text(
     source_url: str | None = None,
     auto_sync: bool = False,
 ) -> KnowledgeSource:
-    reader = csv.DictReader(io.StringIO(csv_text))
-    rows = list(reader)
+    safe_name = (name.strip() or "Knowledge Dataset")[:200]
+    rows: list[dict[str, Any]] = []
+    fieldnames: list[str] = []
+    if source_type in {"csv", "google_sheet"}:
+        reader = csv.DictReader(io.StringIO(csv_text))
+        rows = list(reader)
+        fieldnames = list(reader.fieldnames or [])
 
     source = KnowledgeSource(
         user_id=user_id,
         source_type=source_type,
-        name=name.strip(),
-        category=category,
-        source_url=source_url,
+        name=safe_name,
+        category=category[:64],
+        source_url=source_url[:500] if source_url else None,
         sync_status="synced",
         auto_sync=auto_sync,
         last_synced_at=datetime.now(timezone.utc),
-        metadata_json={"columns": reader.fieldnames or [], "row_count": len(rows)},
+        metadata_json={"columns": fieldnames, "row_count": len(rows)},
     )
     db.add(source)
     await db.flush()
@@ -126,7 +131,7 @@ async def ingest_csv_or_qa_text(
                     user_id=user_id,
                     source_id=source.id,
                     chunk_index=idx,
-                    title=f"{name} #{idx + 1}",
+                    title=f"{safe_name[:220]} #{idx + 1}"[:240],
                     content=piece,
                     embedding_json=emb,
                 )
@@ -169,7 +174,12 @@ async def sync_google_sheet(
                 "This Google Sheet is private. Either share it as 'Anyone with link can view' or connect Google OAuth credentials."
             )
         resp.raise_for_status()
+        content_type = (resp.headers.get("content-type") or "").lower()
         csv_text = resp.text
+        if "text/html" in content_type or csv_text.lstrip()[:200].lower().startswith(("<!doctype html", "<html")):
+            raise PermissionError(
+                "This Google Sheet returned an HTML sign-in page instead of CSV. Share it as 'Anyone with link can view' or configure Google OAuth."
+            )
 
     return await ingest_csv_or_qa_text(
         db,
@@ -192,20 +202,30 @@ async def ingest_uploaded_knowledge_bytes(
     category: str = "document",
 ) -> KnowledgeSource:
     lower = filename.lower()
+    safe_filename = (filename or "uploaded_document")[:200]
     if lower.endswith(".csv"):
         return await ingest_csv_or_qa_text(
             db,
             user_id=user_id,
-            name=filename,
+            name=safe_filename,
             csv_text=raw_bytes.decode("utf-8", errors="replace"),
             source_type="csv",
             category=category,
         )
 
     if lower.endswith(".pdf"):
-        reader = PdfReader(io.BytesIO(raw_bytes))
-        text = "\n\n".join((p.extract_text() or "") for p in reader.pages[:60])
+        try:
+            reader = PdfReader(io.BytesIO(raw_bytes))
+            if getattr(reader, "is_encrypted", False):
+                raise ValueError("Encrypted PDFs cannot be indexed. Upload an unlocked PDF.")
+            text = "\n\n".join((p.extract_text() or "") for p in reader.pages[:60])
+        except ValueError:
+            raise
+        except Exception as exc:
+            raise ValueError(f"Could not read PDF file ({type(exc).__name__}).") from exc
         source_type = "pdf"
+    elif lower.endswith((".png", ".jpg", ".jpeg", ".webp", ".gif", ".exe", ".dll", ".zip")):
+        raise ValueError("Unsupported binary file type for text knowledge indexing.")
     else:
         text = raw_bytes.decode("utf-8", errors="replace")
         source_type = "document"
@@ -214,8 +234,8 @@ async def ingest_uploaded_knowledge_bytes(
     source = KnowledgeSource(
         user_id=user_id,
         source_type=source_type,
-        name=filename,
-        category=category,
+        name=safe_filename,
+        category=category[:64],
         sync_status="synced",
         chunk_count=len(chunks),
         last_synced_at=datetime.now(timezone.utc),
@@ -230,7 +250,7 @@ async def ingest_uploaded_knowledge_bytes(
                 user_id=user_id,
                 source_id=source.id,
                 chunk_index=idx,
-                title=f"{filename} (Part {idx + 1})",
+                title=f"{safe_filename[:220]} (Part {idx + 1})"[:240],
                 content=piece,
                 embedding_json=emb,
             )

@@ -58,8 +58,8 @@ def get_system_info() -> dict[str, Any]:
         "network": {
             "connected": len(active_ifaces) > 0,
             "active_interfaces": active_ifaces[:8],
-            "bytes_sent_mb": round(net.bytes_sent / (1024**2), 2),
-            "bytes_recv_mb": round(net.bytes_recv / (1024**2), 2),
+            "bytes_sent_mb": round(net.bytes_sent / (1024**2), 2) if net else 0.0,
+            "bytes_recv_mb": round(net.bytes_recv / (1024**2), 2) if net else 0.0,
         },
     }
 

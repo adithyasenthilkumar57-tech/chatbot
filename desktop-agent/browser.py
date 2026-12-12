@@ -18,8 +18,33 @@ def _validate_http_url(url: str) -> str:
     if not cleaned.startswith(("http://", "https://")):
         cleaned = f"https://{cleaned}"
     parsed = urlparse(cleaned)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc or not parsed.hostname:
         raise ValueError(f"Unsafe or malformed URL: {url}")
+    return cleaned
+
+
+def _validate_public_inspect_url(url: str) -> str:
+    import ipaddress
+    import socket
+
+    cleaned = _validate_http_url(url)
+    host = (urlparse(cleaned).hostname or "").strip().lower()
+    if host in {"localhost", "127.0.0.1", "0.0.0.0", "::1", "169.254.169.254"}:
+        raise ValueError("Private or cloud-metadata addresses cannot be inspected.")
+    try:
+        ip_obj = ipaddress.ip_address(host)
+        if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved:
+            raise ValueError("Private/internal IP addresses cannot be inspected.")
+    except ValueError as exc:
+        if "Private" in str(exc):
+            raise
+        try:
+            for info in socket.getaddrinfo(host, None):
+                resolved = ipaddress.ip_address(info[4][0].split("%")[0])
+                if resolved.is_private or resolved.is_loopback or resolved.is_link_local or resolved.is_reserved:
+                    raise ValueError("Resolved target points to a private/internal network.")
+        except socket.gaierror:
+            pass
     return cleaned
 
 
@@ -93,10 +118,21 @@ def search_google(query: str, open_in_browser: bool = True) -> dict[str, Any]:
 
 
 def inspect_webpage(url: str, max_chars: int = 8000) -> dict[str, Any]:
-    validated = _validate_http_url(url)
+    validated = _validate_public_inspect_url(url)
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ECHO-DesktopAgent/1.0"}
-    with httpx.Client(timeout=12.0, follow_redirects=True, headers=headers) as client:
-        resp = client.get(validated)
+    with httpx.Client(timeout=12.0, follow_redirects=False, headers=headers) as client:
+        current = validated
+        resp = None
+        for _ in range(4):
+            current = _validate_public_inspect_url(current)
+            resp = client.get(current)
+            if resp.status_code in {301, 302, 303, 307, 308} and resp.headers.get("location"):
+                from urllib.parse import urljoin
+
+                current = urljoin(current, resp.headers["location"])
+                continue
+            break
+        assert resp is not None
     resp.raise_for_status()
     parser = _SimpleHTMLParser()
     parser.feed(resp.text)

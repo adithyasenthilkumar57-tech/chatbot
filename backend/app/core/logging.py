@@ -8,6 +8,9 @@ import sys
 _SECRET_PATTERNS = [
     re.compile(r"AIza[0-9A-Za-z\-_]{20,}"),
     re.compile(r"AQ\.[0-9A-Za-z\-_]{20,}"),
+    re.compile(r"gsk_[0-9A-Za-z\-_]{20,}"),
+    re.compile(r"sk-[A-Za-z0-9\-_]{20,}"),
+    re.compile(r"ghp_[A-Za-z0-9]{20,}"),
     re.compile(r"(Bearer\s+)[A-Za-z0-9\-_\.]+", re.IGNORECASE),
     re.compile(r"(api[_-]?key\s*[:=]\s*['\"]?)[^'\"\s]+", re.IGNORECASE),
 ]

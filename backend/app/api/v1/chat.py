@@ -7,10 +7,11 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.conversation_manager import stream_conversation_reply
-from app.api.deps import get_current_user
+from app.api.deps import ensure_owned_record, get_current_user
 from app.core.rate_limit import enforce_rate_limit
 from app.database.session import get_db
 from app.models.conversation import Conversation, Feedback, Message
+from app.models.productivity import Project
 from app.models.user import User
 from app.schemas.all import (
     ChatSendRequest,
@@ -69,6 +70,7 @@ async def create_conversation(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    await ensure_owned_record(db, Project, payload.project_id, user.id, "Project")
     conv = Conversation(
         user_id=user.id,
         title=payload.title or "New Conversation",
@@ -159,6 +161,7 @@ async def stream_message(
     conv = await _get_owned_conversation(db, conversation_id=conversation_id, user_id=user.id)
 
     if payload.project_id and conv.project_id != payload.project_id:
+        await ensure_owned_record(db, Project, payload.project_id, user.id, "Project")
         conv.project_id = payload.project_id
         await db.commit()
 
@@ -296,6 +299,7 @@ async def direct_chat_stream(
             db, conversation_id=payload.conversation_id, user_id=user.id
         )
     else:
+        await ensure_owned_record(db, Project, payload.project_id, user.id, "Project")
         conv = Conversation(
             user_id=user.id,
             title=payload.content.strip()[:72] or "New Conversation",
@@ -336,6 +340,7 @@ async def direct_chat_json(
             db, conversation_id=payload.conversation_id, user_id=user.id
         )
     else:
+        await ensure_owned_record(db, Project, payload.project_id, user.id, "Project")
         conv = Conversation(
             user_id=user.id,
             title=payload.content.strip()[:72] or "New Conversation",
@@ -379,6 +384,7 @@ async def submit_feedback(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    await ensure_owned_record(db, Message, payload.message_id, user.id, "Message")
     fb = Feedback(
         user_id=user.id,
         message_id=payload.message_id,

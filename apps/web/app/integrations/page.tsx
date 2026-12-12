@@ -37,6 +37,8 @@ export default function IntegrationsAndPermissionsPage() {
   const { settings, refreshAll } = useEcho();
   const [permissions, setPermissions] = useState<PermissionItem[]>([]);
   const [approvals, setApprovals] = useState<ActionApprovalItem[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busyApprovalId, setBusyApprovalId] = useState<string | null>(null);
   const [integrations, setIntegrations] = useState<
     Array<{
       id: string;
@@ -104,6 +106,12 @@ export default function IntegrationsAndPermissionsPage() {
         </p>
       </div>
 
+      {error && (
+        <div className="rounded-md border border-[var(--echo-danger)]/35 bg-[var(--echo-danger)]/10 px-3 py-2 text-xs text-[var(--echo-danger)]">
+          {error}
+        </div>
+      )}
+
       {/* Operation Mode Selector */}
       <Card className="p-5 space-y-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
@@ -117,8 +125,13 @@ export default function IntegrationsAndPermissionsPage() {
               <button
                 key={m.id}
                 onClick={async () => {
-                  await echoApi.updateSettings({ operation_mode: m.id });
-                  await refreshAll();
+                  setError(null);
+                  try {
+                    await echoApi.updateSettings({ operation_mode: m.id });
+                    await refreshAll();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "Could not update mode.");
+                  }
                 }}
                 className={`rounded-lg border p-4 text-left transition-colors cursor-pointer ${
                   active
@@ -202,8 +215,13 @@ export default function IntegrationsAndPermissionsPage() {
                     size="icon"
                     variant="ghost"
                     onClick={async () => {
-                      await echoApi.checkIntegration(integ.provider);
-                      await loadAll();
+                      setError(null);
+                      try {
+                        await echoApi.checkIntegration(integ.provider);
+                        await loadAll();
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "Integration health check failed.");
+                      }
                     }}
                     title="Verify health"
                   >
@@ -236,9 +254,14 @@ export default function IntegrationsAndPermissionsPage() {
                   size="sm"
                   variant={perm.granted ? "primary" : "secondary"}
                   onClick={async () => {
-                    await echoApi.updatePermission(perm.scope, !perm.granted);
-                    await loadAll();
-                    await refreshAll();
+                    setError(null);
+                    try {
+                      await echoApi.updatePermission(perm.scope, !perm.granted);
+                      await loadAll();
+                      await refreshAll();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Permission update failed.");
+                    }
                   }}
                 >
                   {perm.granted ? "Granted" : "Disabled"}
@@ -275,9 +298,18 @@ export default function IntegrationsAndPermissionsPage() {
                     <div className="flex gap-1">
                       <Button
                         size="icon"
+                        disabled={busyApprovalId === app.id}
                         onClick={async () => {
-                          await echoApi.decideApproval(app.id, "approved");
-                          await loadAll();
+                          setError(null);
+                          setBusyApprovalId(app.id);
+                          try {
+                            await echoApi.decideApproval(app.id, "approved");
+                            await loadAll();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Approval failed.");
+                          } finally {
+                            setBusyApprovalId(null);
+                          }
                         }}
                       >
                         <Check className="h-3.5 w-3.5" />
@@ -285,9 +317,18 @@ export default function IntegrationsAndPermissionsPage() {
                       <Button
                         size="icon"
                         variant="danger"
+                        disabled={busyApprovalId === app.id}
                         onClick={async () => {
-                          await echoApi.decideApproval(app.id, "rejected");
-                          await loadAll();
+                          setError(null);
+                          setBusyApprovalId(app.id);
+                          try {
+                            await echoApi.decideApproval(app.id, "rejected");
+                            await loadAll();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Rejection failed.");
+                          } finally {
+                            setBusyApprovalId(null);
+                          }
                         }}
                       >
                         <X className="h-3.5 w-3.5" />

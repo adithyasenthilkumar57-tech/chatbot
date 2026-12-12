@@ -75,10 +75,18 @@ async def run_live_voice_session(
             async def _pump_client_to_gemini() -> None:
                 while True:
                     raw = await websocket.receive_text()
-                    payload = json.loads(raw)
+                    try:
+                        payload = json.loads(raw)
+                    except (json.JSONDecodeError, TypeError, ValueError):
+                        continue
+                    if not isinstance(payload, dict):
+                        continue
                     msg_type = payload.get("type")
                     if msg_type == "audio_chunk" and payload.get("data"):
-                        pcm_bytes = base64.b64decode(payload["data"])
+                        try:
+                            pcm_bytes = base64.b64decode(payload["data"])
+                        except (ValueError, TypeError):
+                            continue
                         await session.send_realtime_input(
                             audio=types.Blob(
                                 data=pcm_bytes,
@@ -119,12 +127,14 @@ async def run_live_voice_session(
                         await websocket.send_json({"type": "turn_complete"})
 
             t_in = asyncio.create_task(_pump_client_to_gemini())
-            t_out = asyncio.create_task(_pump_gemini_to_gemini())
+            t_out = asyncio.create_task(_pump_gemini_to_client())
             done, pending = await asyncio.wait(
                 {t_in, t_out}, return_when=asyncio.FIRST_COMPLETED
             )
             for p in pending:
                 p.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
             for d in done:
                 exc = d.exception()
                 if exc and not isinstance(exc, WebSocketDisconnect):

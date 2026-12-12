@@ -47,6 +47,7 @@ async def create_memory(
             status="blocked",
             details={"category": category, "reason": "sensitive_pattern_detected"},
         )
+        await db.commit()
         raise SensitiveMemoryRejectedError(
             "Sensitive secrets (passwords, API keys, tokens, private keys) cannot be stored in assistant memory."
         )
@@ -121,5 +122,5 @@ async def retrieve_relevant_memories(
     now = datetime.now(timezone.utc)
     for m in selected:
         m.last_accessed_at = now
-    await db.commit()
+    await db.flush()
     return selected

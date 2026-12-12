@@ -1010,3 +1010,115 @@ async def test_vercel_postgres_pooler_normalization_and_resilient_startup():
                 assert login.status_code == 503
                 assert "ConnectionRefusedError" in login.json()["detail"]
 
+
+@pytest.mark.asyncio
+async def test_audit_runtime_and_security_regressions():
+    from app.hands.windows_control import fetch_webpage_summary_text
+    from app.voice import live_gateway
+
+    # 1. live_gateway module imports cleanly and defines _pump_gemini_to_client
+    assert hasattr(live_gateway, "run_live_voice_session")
+
+    # 2. SSRF protection blocks private & loopback URLs
+    for bad_url in ("http://127.0.0.1:8000/health", "http://192.168.1.10/admin", "http://169.254.169.254/latest"):
+        with pytest.raises(ValueError):
+            await fetch_webpage_summary_text(bad_url)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        token_a = await _register_user(client, "sec_a@example.com", "sec_user_a")
+        token_b = await _register_user(client, "sec_b@example.com", "sec_user_b")
+        hdr_a = {"Authorization": f"Bearer {token_a}"}
+        hdr_b = {"Authorization": f"Bearer {token_b}"}
+
+        # 3. Cross-user email+username collision on register returns 409 instead of 500 MultipleResultsFound
+        dup_cross = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "sec_a@example.com",
+                "username": "sec_user_b",
+                "password": "StrongPassword!123",
+            },
+        )
+        assert dup_cross.status_code == 409
+
+        # 4. Cross-user FK ownership checks prevent attaching User A's project to User B's records
+        proj_a = (
+            await client.post("/api/v1/projects", json={"name": "Alice Secret Project"}, headers=hdr_a)
+        ).json()["id"]
+        bad_conv = await client.post(
+            "/api/v1/conversations",
+            json={"title": "Hijack", "project_id": proj_a},
+            headers=hdr_b,
+        )
+        assert bad_conv.status_code == 404
+        bad_task = await client.post(
+            "/api/v1/tasks",
+            json={"title": "Hijack task", "project_id": proj_a},
+            headers=hdr_b,
+        )
+        assert bad_task.status_code == 404
+
+        # 5. Naive datetimes normalize cleanly to timezone-aware UTC (Postgres DateTime(timezone=True) safety)
+        from app.api.v1.tasks import _normalize_utc as _tasks_norm_utc
+        from datetime import datetime as _dt, timezone as _tz
+
+        assert _tasks_norm_utc(_dt(2026, 12, 25, 10, 30)).tzinfo == _tz.utc
+        rem_res = await client.post(
+            "/api/v1/reminders",
+            json={"title": "Timezone check", "remind_at": "2026-12-25T10:30:00"},
+            headers=hdr_a,
+        )
+        assert rem_res.status_code == 201
+        assert rem_res.json()["remind_at"].startswith("2026-12-25T10:30:00")
+
+        # 6. Corrupt PDF upload returns clean 400 Bad Request instead of 500
+        bad_pdf = await client.post(
+            "/api/v1/knowledge/upload",
+            files={"file": ("broken.pdf", b"%PDF-1.4\nnot-a-valid-pdf-stream", "application/pdf")},
+            headers=hdr_a,
+        )
+        assert bad_pdf.status_code == 400
+
+        # 7. Conversation history >32 turns preserves newest user message in prompt window
+        conv_id = (
+            await client.post("/api/v1/conversations", json={"title": "Long History Test"}, headers=hdr_a)
+        ).json()["id"]
+        await client.put(
+            "/api/v1/settings/groq-key",
+            json={"api_key": "gsk_" + "MockHistoryKey12345678", "validate_live": False},
+            headers=hdr_a,
+        )
+        async with AsyncSessionLocal() as db:
+            from app.models.conversation import Message
+            from app.models.user import User
+            from sqlalchemy import select as sa_select
+
+            u_a = (await db.execute(sa_select(User).where(User.username == "sec_user_a"))).scalar_one()
+            for idx in range(34):
+                db.add(
+                    Message(
+                        conversation_id=conv_id,
+                        user_id=u_a.id,
+                        role="user" if idx % 2 == 0 else "assistant",
+                        content=f"Historical turn #{idx}",
+                    )
+                )
+            await db.commit()
+
+        captured_messages: list[dict] = []
+
+        async def capture_groq_stream(**kwargs):
+            captured_messages.extend(kwargs.get("messages", []))
+            yield {"type": "token", "text": "Latest turn seen!"}
+
+        with patch("app.ai.groq_client.GroqClientService.stream_chat", side_effect=capture_groq_stream):
+            res_long = await client.post(
+                f"/api/v1/conversations/{conv_id}/stream",
+                json={"content": "TURN_35_LATEST_PROMPT", "provider": "groq"},
+                headers=hdr_a,
+            )
+            assert res_long.status_code == 200
+            assert "Latest turn seen!" in res_long.text
+        assert any("TURN_35_LATEST_PROMPT" in m.get("content", "") for m in captured_messages)
+
+

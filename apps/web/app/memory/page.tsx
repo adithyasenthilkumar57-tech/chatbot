@@ -61,14 +61,19 @@ export default function MemoryPage() {
   };
 
   const handleExport = async () => {
-    const data = await echoApi.exportData();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `echo-data-export-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    setError(null);
+    try {
+      const data = await echoApi.exportData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `echo-data-export-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not export memory data.");
+    }
   };
 
   return (
@@ -86,8 +91,13 @@ export default function MemoryPage() {
             variant={settings?.memory_paused ? "primary" : "secondary"}
             size="sm"
             onClick={async () => {
-              await echoApi.toggleMemoryPause(!settings?.memory_paused);
-              await refreshAll();
+              setError(null);
+              try {
+                await echoApi.toggleMemoryPause(!settings?.memory_paused);
+                await refreshAll();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "Could not update memory pause state.");
+              }
             }}
           >
             {settings?.memory_paused ? (
@@ -107,8 +117,13 @@ export default function MemoryPage() {
             size="sm"
             variant="danger"
             onClick={async () => {
-              await echoApi.clearMemories();
-              await loadMemories();
+              setError(null);
+              try {
+                await echoApi.clearMemories();
+                await loadMemories();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "Could not clear memories.");
+              }
             }}
           >
             <Trash2 className="h-3.5 w-3.5" /> Clear All
@@ -208,8 +223,13 @@ export default function MemoryPage() {
                         size="sm"
                         variant="ghost"
                         onClick={async () => {
-                          await echoApi.updateMemory(m.id, { is_paused: !m.is_paused });
-                          await loadMemories();
+                          setError(null);
+                          try {
+                            await echoApi.updateMemory(m.id, { is_paused: !m.is_paused });
+                            await loadMemories();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Could not update memory.");
+                          }
                         }}
                       >
                         {m.is_paused ? "Resume" : "Pause"}
@@ -218,8 +238,13 @@ export default function MemoryPage() {
                         size="icon"
                         variant="ghost"
                         onClick={async () => {
-                          await echoApi.deleteMemory(m.id);
-                          await loadMemories();
+                          setError(null);
+                          try {
+                            await echoApi.deleteMemory(m.id);
+                            await loadMemories();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Could not delete memory.");
+                          }
                         }}
                       >
                         <Trash2 className="h-3.5 w-3.5 text-rose-400" />

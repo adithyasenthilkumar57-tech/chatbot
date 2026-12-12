@@ -138,10 +138,15 @@ export default function ChatPage() {
   }, [user]);
 
   useEffect(() => {
-    if (!effectiveConvId) {
-      return;
-    }
     let active = true;
+    if (!effectiveConvId) {
+      Promise.resolve().then(() => {
+        if (active) setMessages([]);
+      });
+      return () => {
+        active = false;
+      };
+    }
     echoApi
       .listMessages(effectiveConvId)
       .then((rows) => {
@@ -175,11 +180,17 @@ export default function ChatPage() {
         );
       },
       onToolEvent: async (ev: Record<string, unknown>) => {
+        const outcome =
+          ev.outcome && typeof ev.outcome === "object"
+            ? (ev.outcome as Record<string, unknown>)
+            : ev;
         const toolName = String(ev.tool || ev.tool_name || "action");
-        const st = String(ev.status || "executed");
-        const detail = String(ev.summary || ev.reason || ev.error || "");
+        const st = String(outcome.status || ev.status || "executed");
+        const detail = String(
+          outcome.summary || outcome.reason || outcome.error || ev.summary || ""
+        );
         setToolEvents((prev) => [...prev.slice(-4), { tool: toolName, status: st, detail }]);
-        await loadApprovals();
+        await loadApprovals().catch(() => {});
       },
       onDone: async () => {
         setAttachedFiles([]);
@@ -187,10 +198,18 @@ export default function ChatPage() {
         const updated = await echoApi.listMessages(convId);
         setMessages(updated);
         await refreshAll();
-        await loadApprovals();
+        await loadApprovals().catch(() => {});
       },
       onError: (err: { message: string }) => {
         setError(err.message);
+        setMessages((prev) =>
+          prev
+            .map((m) =>
+              m.id === tmpBotId && !m.content
+                ? { ...m, content: err.message || "Provider returned an error." }
+                : m
+            )
+        );
       },
     };
   };
@@ -198,6 +217,7 @@ export default function ChatPage() {
   const stopGeneration = () => {
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
+    setMessages((prev) => prev.filter((m) => !(m.id.startsWith("tmp-") && !m.content)));
     setStreaming(false);
     setAnimationState("IDLE");
   };
@@ -213,6 +233,7 @@ export default function ChatPage() {
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    let tmpBotId: string | null = null;
 
     try {
       let convId = effectiveConvId;
@@ -234,12 +255,13 @@ export default function ChatPage() {
         token_count: 0,
         created_at: "",
       };
-      const tmpBotId = nextTmpId("a");
+      tmpBotId = nextTmpId("a");
+      const botIdSnapshot = tmpBotId;
       setMessages((prev) => [
         ...prev,
         tmpUser,
         {
-          id: tmpBotId,
+          id: botIdSnapshot,
           conversation_id: convId!,
           role: "assistant",
           content: "",
@@ -259,12 +281,17 @@ export default function ChatPage() {
           attachment_ids: attachedFiles.map((f) => f.id),
           web_search: webSearchEnabled,
         },
-        makeStreamHandlers(convId, tmpBotId),
+        makeStreamHandlers(convId, botIdSnapshot),
         controller.signal
       );
     } catch (err) {
       if ((err as Error)?.name !== "AbortError") {
-        setError(err instanceof Error ? err.message : "Failed to send message.");
+        const msg = err instanceof Error ? err.message : "Failed to send message.";
+        setError(msg);
+        if (tmpBotId) {
+          const deadId = tmpBotId;
+          setMessages((prev) => prev.filter((m) => !(m.id === deadId && !m.content)));
+        }
       }
     } finally {
       abortControllerRef.current = null;
@@ -311,7 +338,9 @@ export default function ChatPage() {
       );
     } catch (err) {
       if ((err as Error)?.name !== "AbortError") {
-        setError(err instanceof Error ? err.message : "Failed to regenerate.");
+        const msg = err instanceof Error ? err.message : "Failed to regenerate.";
+        setError(msg);
+        setMessages((prev) => prev.filter((m) => !(m.id === tmpBotId && !m.content)));
       }
     } finally {
       abortControllerRef.current = null;
@@ -361,7 +390,9 @@ export default function ChatPage() {
       );
     } catch (err) {
       if ((err as Error)?.name !== "AbortError") {
-        setError(err instanceof Error ? err.message : "Failed to resend edited message.");
+        const msg = err instanceof Error ? err.message : "Failed to resend edited message.";
+        setError(msg);
+        setMessages((prev) => prev.filter((m) => !(m.id === tmpBotId && !m.content)));
       }
     } finally {
       abortControllerRef.current = null;
@@ -387,8 +418,12 @@ export default function ChatPage() {
   };
 
   const handleApproval = async (id: string, decision: "approved" | "rejected") => {
-    await echoApi.decideApproval(id, decision);
-    await loadApprovals();
+    try {
+      await echoApi.decideApproval(id, decision);
+      await loadApprovals();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Approval action failed.");
+    }
   };
 
   const lastAssistantId = [...messages].reverse().find((m) => m.role === "assistant")?.id;
@@ -405,8 +440,12 @@ export default function ChatPage() {
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if (renameText.trim()) {
-                    await echoApi.renameConversation(effectiveConvId, renameText.trim());
-                    await refreshAll();
+                    try {
+                      await echoApi.renameConversation(effectiveConvId, renameText.trim());
+                      await refreshAll();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Could not rename conversation.");
+                    }
                   }
                   setRenamingConvId(null);
                 }}
@@ -488,20 +527,36 @@ export default function ChatPage() {
             <Button
               size="sm"
               variant="secondary"
+              disabled={screen.analyzing}
               onClick={async () => {
-                const res = await screen.captureAndAnalyze(
-                  "Analyze what is visible on screen right now.",
-                  effectiveConvId
-                );
-                if (res && effectiveConvId) {
-                  const updated = await echoApi.listMessages(effectiveConvId);
-                  setMessages(updated);
+                setError(null);
+                try {
+                  let targetConvId = effectiveConvId;
+                  if (!targetConvId) {
+                    const created = await echoApi.createConversation({
+                      title: "Screen Analysis",
+                      surface: "workspace",
+                    });
+                    targetConvId = created.id;
+                    setActiveConversationId(targetConvId);
+                  }
+                  const res = await screen.captureAndAnalyze(
+                    "Analyze what is visible on screen right now.",
+                    targetConvId
+                  );
+                  if (res && targetConvId) {
+                    const updated = await echoApi.listMessages(targetConvId);
+                    setMessages(updated);
+                    await refreshAll();
+                  }
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Screen analysis failed.");
                 }
               }}
               title="Analyze Screen"
             >
               <Monitor className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">Screen</span>
+              <span className="hidden md:inline">{screen.analyzing ? "Analyzing..." : "Screen"}</span>
             </Button>
 
             <Button
@@ -693,7 +748,7 @@ export default function ChatPage() {
                           <button
                             type="button"
                             onClick={() => {
-                              navigator.clipboard?.writeText(m.content);
+                              navigator.clipboard?.writeText(m.content).catch(() => {});
                               setCopiedId(m.id);
                               setTimeout(() => setCopiedId(null), 1600);
                             }}
@@ -713,7 +768,7 @@ export default function ChatPage() {
                           )}
                           <button
                             type="button"
-                            onClick={() => echoApi.submitFeedback({ message_id: m.id, rating: 1 })}
+                            onClick={() => echoApi.submitFeedback({ message_id: m.id, rating: 1 }).catch(() => {})}
                             className="hover:text-[var(--echo-success)] cursor-pointer"
                             title="Helpful"
                           >
@@ -721,7 +776,7 @@ export default function ChatPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => echoApi.submitFeedback({ message_id: m.id, rating: -1 })}
+                            onClick={() => echoApi.submitFeedback({ message_id: m.id, rating: -1 }).catch(() => {})}
                             className="hover:text-[var(--echo-danger)] cursor-pointer"
                             title="Needs improvement"
                           >

@@ -60,17 +60,32 @@ class DesktopAgentHub:
     def register(self, conn: ConnectedAgent) -> None:
         self._agents[conn.agent_id] = conn
 
-    def unregister(self, agent_id: str) -> None:
-        self._agents.pop(agent_id, None)
+    def unregister(self, agent_id: str, expected_conn: ConnectedAgent | None = None) -> None:
+        if expected_conn is None or self._agents.get(agent_id) is expected_conn:
+            self._agents.pop(agent_id, None)
+
+    def _visible_agents(self, user_id: str | None = None) -> list[ConnectedAgent]:
+        from app.core.config import IS_VERCEL
+
+        visible: list[ConnectedAgent] = []
+        for agent in self._agents.values():
+            if user_id and agent.user_id == user_id:
+                visible.append(agent)
+            elif agent.user_id is None and not IS_VERCEL:
+                visible.append(agent)
+        return visible
 
     def resolve_agent(self, user_id: str | None = None) -> ConnectedAgent | None:
         if user_id:
             for agent in self._agents.values():
                 if agent.user_id == user_id:
                     return agent
-        # Local workstation single-host fallback agent (user_id None or loopback)
-        for agent in self._agents.values():
-            return agent
+        from app.core.config import IS_VERCEL
+
+        if not IS_VERCEL:
+            for agent in self._agents.values():
+                if agent.user_id is None:
+                    return agent
         return None
 
     def list_status(self, user_id: str | None = None) -> dict[str, Any]:
@@ -83,7 +98,7 @@ class DesktopAgentHub:
                 "connected_at": a.connected_at,
                 "bound_to_user": bool(user_id and a.user_id == user_id) or a.user_id is None,
             }
-            for a in self._agents.values()
+            for a in self._visible_agents(user_id)
         ]
         return {
             "connected": len(agents) > 0,
@@ -183,6 +198,7 @@ def _is_loopback_ws(ws: WebSocket) -> bool:
 async def desktop_agent_ws(websocket: WebSocket) -> None:
     await websocket.accept()
     agent_id: str | None = None
+    conn: ConnectedAgent | None = None
     settings = get_settings()
 
     try:
@@ -239,7 +255,7 @@ async def desktop_agent_ws(websocket: WebSocket) -> None:
         logger.debug("Desktop Agent WebSocket ended (%s)", exc)
     finally:
         if agent_id:
-            desktop_agent_hub.unregister(agent_id)
+            desktop_agent_hub.unregister(agent_id, expected_conn=conn)
             logger.info("Disconnected ECHO Desktop Agent %s", agent_id)
 
 
@@ -279,12 +295,44 @@ class DesktopActionExecuteRequest(BaseModel):
     confirmed: bool = False
 
 
+_READ_ONLY_DESKTOP_ACTIONS = {
+    "system_telemetry",
+    "list_windows",
+    "list_running_processes",
+    "search_files",
+    "search_file_contents",
+    "read_file",
+    "list_files",
+    "inspect_project",
+    "inspect_webpage",
+    "dev_server_logs",
+    "dev_server_list",
+}
+
+
 @router.post("/execute")
 async def execute_desktop_action(
     payload: DesktopActionExecuteRequest,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    if payload.action not in _READ_ONLY_DESKTOP_ACTIONS:
+        from app.models.user import UserSettings
+
+        settings_row = (
+            await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
+        ).scalar_one_or_none()
+        mode = settings_row.operation_mode if settings_row else "observe"
+        if mode == "observe":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Action blocked: ECHO is in Observe mode. Switch to Assist or Execute mode in Settings / Computer Control.",
+            )
+        if not payload.confirmed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Explicit user confirmation (confirmed=true) is required for mutating/control desktop actions.",
+            )
     result = await desktop_agent_hub.execute(
         payload.action,
         payload.arguments,

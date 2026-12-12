@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import ROOT_DIR
@@ -45,7 +46,7 @@ DEFAULT_PERMISSIONS = [
 ]
 
 
-async def seed_builtin_characters(db: AsyncSession) -> list[Character]:
+async def seed_builtin_characters(db: AsyncSession, *, commit: bool = True) -> list[Character]:
     manifest_path = ROOT_DIR / "assets" / "characters" / "manifest.json"
     if not manifest_path.exists():
         manifest_path = Path(__file__).resolve().parents[1] / "characters_manifest.json"
@@ -83,9 +84,17 @@ async def seed_builtin_characters(db: AsyncSession) -> list[Character]:
                 appearance_schema_json=schema_payload,
                 animation_states_json=ALL_ANIMATION_STATES,
             )
-            db.add(char)
-            await db.flush()
-            characters.append(char)
+            try:
+                async with db.begin_nested():
+                    db.add(char)
+                    await db.flush()
+                characters.append(char)
+            except IntegrityError:
+                existing = (
+                    await db.execute(select(Character).where(Character.slug == item["slug"]))
+                ).scalar_one_or_none()
+                if existing is not None:
+                    characters.append(existing)
         else:
             existing.name = item["name"]
             existing.tagline = item["tagline"]
@@ -144,7 +153,10 @@ async def seed_builtin_characters(db: AsyncSession) -> list[Character]:
             await db.flush()
         await db.execute(delete(Character).where(Character.id.in_(obsolete_ids)))
 
-    await db.commit()
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
     return characters
 
 
@@ -162,7 +174,7 @@ async def bootstrap_user_defaults(db: AsyncSession, user: User, display_name: st
     if settings_row is None:
         db.add(UserSettings(user_id=user.id))
 
-    characters = await seed_builtin_characters(db)
+    characters = await seed_builtin_characters(db, commit=False)
     if characters:
         # Activate official male ECHO companion by default
         existing_prefs = (

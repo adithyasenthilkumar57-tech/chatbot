@@ -1,8 +1,10 @@
 """Sliding-window rate limiter with optional Redis backing and thread-safe in-memory fallback."""
 
+import hashlib
 import time
 from collections import defaultdict, deque
 from threading import Lock
+from uuid import uuid4
 from fastapi import HTTPException, Request, status
 
 from app.core.config import get_settings
@@ -23,7 +25,12 @@ class RateLimiter:
         if settings.redis_url:
             try:
                 import redis
-                client = redis.from_url(settings.redis_url, decode_responses=True)
+                client = redis.from_url(
+                    settings.redis_url,
+                    decode_responses=True,
+                    socket_connect_timeout=1.5,
+                    socket_timeout=1.5,
+                )
                 client.ping()
                 self._redis_client = client
             except Exception:
@@ -41,8 +48,9 @@ class RateLimiter:
             try:
                 pipe = r.pipeline()
                 redis_key = f"echo:rl:{key}"
+                member = f"{now}:{uuid4().hex[:6]}"
                 pipe.zremrangebyscore(redis_key, 0, window_start)
-                pipe.zadd(redis_key, {str(now): now})
+                pipe.zadd(redis_key, {member: now})
                 pipe.zcard(redis_key)
                 pipe.expire(redis_key, 65)
                 _, _, count, _ = pipe.execute()
@@ -52,6 +60,10 @@ class RateLimiter:
                 pass
 
         with self._lock:
+            if len(self._buckets) > 2048:
+                stale = [k for k, v in self._buckets.items() if not v or v[-1] < window_start]
+                for k in stale:
+                    del self._buckets[k]
             q = self._buckets[key]
             while q and q[0] < window_start:
                 q.popleft()
@@ -67,7 +79,8 @@ rate_limiter = RateLimiter()
 async def enforce_rate_limit(request: Request, scope: str = "api", limit: int | None = None) -> None:
     client_host = request.client.host if request.client else "unknown"
     auth = request.headers.get("authorization", "")[:24]
-    key = f"{scope}:{client_host}:{hash(auth)}"
+    auth_digest = hashlib.sha256(auth.encode("utf-8")).hexdigest()[:12] if auth else "anon"
+    key = f"{scope}:{client_host}:{auth_digest}"
     allowed, _ = rate_limiter.check(key, limit_per_minute=limit)
     if not allowed:
         raise HTTPException(

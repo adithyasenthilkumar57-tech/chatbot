@@ -1,5 +1,6 @@
 """Permission-gated screen understanding via Gemini Multimodal."""
 
+import asyncio
 import base64
 from io import BytesIO
 import time
@@ -46,6 +47,20 @@ async def _ensure_screen_permission(db: AsyncSession, user_id: str) -> None:
         )
 
 
+def _capture_desktop_png() -> tuple[str, int, int]:
+    import mss
+    from PIL import Image
+
+    with mss.mss() as sct:
+        monitor = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
+        shot = sct.grab(monitor)
+        img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+        img.thumbnail((1600, 1000))
+        buf = BytesIO()
+        img.save(buf, format="PNG", optimize=True)
+        return base64.b64encode(buf.getvalue()).decode("ascii"), img.width, img.height
+
+
 @router.post("/capture-local")
 async def capture_local_screen(
     user: User = Depends(get_current_user),
@@ -54,30 +69,20 @@ async def capture_local_screen(
     """Capture the primary desktop monitor ONLY when user explicitly grants screen permission."""
     await _ensure_screen_permission(db, user.id)
     try:
-        import mss
-        from PIL import Image
-
-        with mss.mss() as sct:
-            monitor = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
-            shot = sct.grab(monitor)
-            img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
-            img.thumbnail((1600, 1000))
-            buf = BytesIO()
-            img.save(buf, format="PNG", optimize=True)
-            encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+        encoded, width, height = await asyncio.to_thread(_capture_desktop_png)
         await record_audit(
             db,
             user_id=user.id,
             event_type="screen_captured_local",
             resource_type="screen",
-            details={"width": img.width, "height": img.height},
+            details={"width": width, "height": height},
         )
         await db.commit()
-        return {"mime_type": "image/png", "image_base64": encoded, "width": img.width, "height": img.height}
+        return {"mime_type": "image/png", "image_base64": encoded, "width": width, "height": height}
     except Exception as exc:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Local screen capture unavailable: {type(exc).__name__}",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Local host screen capture unavailable ({type(exc).__name__}). Use browser screen sharing instead.",
         )
 
 
@@ -94,6 +99,33 @@ async def analyze_screen_capture(
             status_code=status.HTTP_412_PRECONDITION_FAILED,
             detail="Gemini API key is required for screen understanding. Configure GEMINI_API_KEY in Settings.",
         )
+
+    import base64
+    from datetime import datetime, timezone
+
+    try:
+        base64.b64decode(payload.image_base64, validate=True)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid base64 image payload.",
+        ) from exc
+
+    conv = None
+    if payload.conversation_id:
+        conv = (
+            await db.execute(
+                select(Conversation).where(
+                    Conversation.id == payload.conversation_id,
+                    Conversation.user_id == user.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if conv is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Target conversation not found.",
+            )
 
     start = time.perf_counter()
     ctx = await assemble_user_context(db, user=user, query=payload.prompt)
@@ -151,36 +183,28 @@ async def analyze_screen_capture(
             details={"source": payload.capture_source, "model": used_model},
         )
 
-        if payload.conversation_id:
-            conv = (
-                await db.execute(
-                    select(Conversation).where(
-                        Conversation.id == payload.conversation_id,
-                        Conversation.user_id == user.id,
-                    )
+        if conv is not None:
+            db.add(
+                Message(
+                    conversation_id=conv.id,
+                    user_id=user.id,
+                    role="user",
+                    content=f"[Screen Snapshot Attached] {payload.prompt}",
+                    metadata_json={"screen_capture": True},
                 )
-            ).scalar_one_or_none()
-            if conv:
-                db.add(
-                    Message(
-                        conversation_id=conv.id,
-                        user_id=user.id,
-                        role="user",
-                        content=f"[Screen Snapshot Attached] {payload.prompt}",
-                        metadata_json={"screen_capture": True},
-                    )
+            )
+            db.add(
+                Message(
+                    conversation_id=conv.id,
+                    user_id=user.id,
+                    role="assistant",
+                    content=explanation,
+                    model_used=used_model,
+                    animation_state="SPEAKING",
+                    token_count=usage["total_tokens"],
                 )
-                db.add(
-                    Message(
-                        conversation_id=conv.id,
-                        user_id=user.id,
-                        role="assistant",
-                        content=explanation,
-                        model_used=used_model,
-                        animation_state="SPEAKING",
-                        token_count=usage["total_tokens"],
-                    )
-                )
+            )
+            conv.last_message_at = datetime.now(timezone.utc)
         await db.commit()
         return {
             "explanation": explanation,

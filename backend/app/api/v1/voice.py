@@ -34,13 +34,16 @@ async def text_to_speech(
     if not voice_name:
         pref = (
             await db.execute(
-                select(CharacterPreference).where(
+                select(CharacterPreference)
+                .where(
                     CharacterPreference.user_id == user.id,
                     CharacterPreference.is_active.is_(True),
                 )
+                .order_by(CharacterPreference.updated_at.desc())
+                .limit(1)
             )
-        ).scalar_one_or_none()
-        voice_name = pref.voice_name if pref else "Aoede"
+        ).scalars().first()
+        voice_name = pref.voice_name if pref else "Fenrir"
 
     return await synthesize_speech(
         db,

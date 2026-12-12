@@ -10,6 +10,23 @@ from uuid import uuid4
 from config import get_agent_settings
 
 
+def _safe_serialize_arguments(arguments: dict[str, Any], max_chars: int = 4000) -> str:
+    raw = json.dumps(arguments, default=str)
+    if len(raw) <= max_chars:
+        return raw
+    return json.dumps(
+        {"_truncated": True, "original_length": len(raw), "preview": raw[: max(100, max_chars - 120)]}
+    )
+
+
+def _safe_parse_arguments(raw: str) -> dict[str, Any]:
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else {"value": parsed}
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return {"_corrupt_truncated": True, "raw_preview": (raw or "")[:500]}
+
+
 class AgentAuditStore:
     def __init__(self) -> None:
         self._lock = Lock()
@@ -64,7 +81,7 @@ class AgentAuditStore:
                     entry_id,
                     now,
                     action,
-                    json.dumps(arguments, default=str)[:4000],
+                    _safe_serialize_arguments(arguments),
                     risk_level,
                     status,
                     1 if verified else 0,
@@ -86,7 +103,7 @@ class AgentAuditStore:
                 "id": r["id"],
                 "created_at": r["created_at"],
                 "action": r["action"],
-                "arguments": json.loads(r["arguments_json"]),
+                "arguments": _safe_parse_arguments(r["arguments_json"]),
                 "risk_level": r["risk_level"],
                 "status": r["status"],
                 "verified": bool(r["verified"]),

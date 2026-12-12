@@ -109,6 +109,7 @@ function StudioInner({
   );
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [studioError, setStudioError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -130,12 +131,18 @@ function StudioInner({
   }, []);
 
   const handleSelectCharacter = async (charId: string) => {
-    await echoApi.activateCharacter(charId);
-    await refreshAll();
+    setStudioError(null);
+    try {
+      await echoApi.activateCharacter(charId);
+      await refreshAll();
+    } catch (err) {
+      setStudioError(err instanceof Error ? err.message : "Could not activate character.");
+    }
   };
 
   const handleSave = async () => {
     setSaving(true);
+    setStudioError(null);
     try {
       await echoApi.updateCharacterPref({
         character_id: activeCharacter?.id,
@@ -153,6 +160,8 @@ function StudioInner({
       await refreshAll();
       setSavedNotice(true);
       setTimeout(() => setSavedNotice(false), 2500);
+    } catch (err) {
+      setStudioError(err instanceof Error ? err.message : "Could not save character preferences.");
     } finally {
       setSaving(false);
     }
@@ -324,7 +333,7 @@ function StudioInner({
                   onClick={() => setAnimationState(st)}
                   className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
                     animationState === st
-                      ? "bg-[var(--echo-accent)] text-white"
+                      ? "bg-[var(--echo-accent)] text-[var(--echo-accent-fg)]"
                       : "bg-[var(--echo-bg-subtle)] text-[var(--echo-fg-muted)] hover:text-[var(--echo-fg)]"
                   }`}
                 >
@@ -338,6 +347,9 @@ function StudioInner({
         {/* Customization Controls */}
         <Card className="p-6 space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
+            {studioError && (
+              <p className="sm:col-span-2 text-xs text-[var(--echo-danger)]">{studioError}</p>
+            )}
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[var(--echo-fg-muted)]">Character Name</label>
               <Input

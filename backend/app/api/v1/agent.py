@@ -10,8 +10,9 @@ from app.agent.planner import (
     emergency_stop_all,
     execute_agent_run,
 )
-from app.api.deps import get_current_user
+from app.api.deps import ensure_owned_record, get_current_user
 from app.database.session import get_db
+from app.models.conversation import Conversation
 from app.models.knowledge import AgentRun, AgentStep
 from app.models.user import User, UserSettings
 from app.schemas.all import AgentRunCreateRequest, AgentStepDecisionRequest
@@ -86,6 +87,7 @@ async def create_and_run_agent_plan(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    await ensure_owned_record(db, Conversation, payload.conversation_id, user.id, "Conversation")
     run = await create_agent_plan(
         db,
         user=user,

@@ -293,6 +293,16 @@ async def approve_and_resume_step(
     step_id: str,
     decision: str,
 ) -> dict[str, Any]:
+    run = (
+        await db.execute(
+            select(AgentRun).where(AgentRun.id == run_id, AgentRun.user_id == user_id)
+        )
+    ).scalar_one_or_none()
+    if run is None:
+        raise ValueError("Agent run not found.")
+    if run.status == "cancelled":
+        raise ValueError("Agent run was cancelled via Emergency Stop.")
+
     step = (
         await db.execute(
             select(AgentStep).where(
@@ -304,6 +314,8 @@ async def approve_and_resume_step(
     ).scalar_one_or_none()
     if step is None or not step.approval_id:
         raise ValueError("Pending step approval not found.")
+    if step.status != "awaiting_approval":
+        raise ValueError(f"Step is not awaiting approval (status: {step.status}).")
 
     res = await decide_action_approval(
         db, user_id=user_id, approval_id=step.approval_id, decision=decision

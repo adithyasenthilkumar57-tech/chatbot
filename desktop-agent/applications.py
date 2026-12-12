@@ -91,7 +91,16 @@ def launch_application(app_name: str, args: list[str] | None = None) -> dict[str
             "error": f"Application '{app_name}' is either not installed on this machine or not in ECHO's safe app allowlist ({', '.join(sorted(_ALLOWLISTED_APPS))}).",
         }
     label, executable = resolved
-    safe_args = [str(a) for a in (args or []) if len(str(a)) < 300]
+    exe_stem = Path(executable).stem.lower()
+    if exe_stem in {"powershell", "pwsh", "cmd", "wt"}:
+        # Never execute arbitrary command payloads through launch_application; interactive launch only.
+        safe_args = []
+    else:
+        safe_args = [
+            str(a)
+            for a in (args or [])
+            if len(str(a)) < 300 and not any(tok in str(a) for tok in ("\n", "\r", "&&", "||", ";"))
+        ]
     creationflags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP if platform.system() == "Windows" else 0
     proc = subprocess.Popen(
         [executable, *safe_args],

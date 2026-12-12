@@ -21,9 +21,16 @@ export default function CompanionPage() {
   } = useEcho();
   const { isDesktop, toggleMiniWindow, setAlwaysOnTop } = useDesktopBridge();
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [shortcutDraft, setShortcutDraft] = useState<string | null>(null);
+  const [sizeDraft, setSizeDraft] = useState<number | null>(null);
+
+  const effectiveSize = sizeDraft ?? settings?.companion_size ?? 1.0;
+  const effectiveShortcut = shortcutDraft ?? settings?.global_shortcut ?? "Ctrl+Shift+E";
 
   const patchSetting = async (patch: Record<string, unknown>) => {
     setSaving(true);
+    setError(null);
     try {
       await echoApi.updateSettings(patch);
       if ("pause_companion" in patch) {
@@ -33,6 +40,8 @@ export default function CompanionPage() {
         await setAlwaysOnTop(Boolean(patch.companion_always_on_top));
       }
       await refreshAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update companion setting.");
     } finally {
       setSaving(false);
     }
@@ -52,6 +61,12 @@ export default function CompanionPage() {
         </Badge>
       </div>
 
+      {error && (
+        <div className="rounded-md border border-[var(--echo-danger)]/35 bg-[var(--echo-danger)]/10 px-3 py-2 text-xs text-[var(--echo-danger)]">
+          {error}
+        </div>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
         <div className="flex flex-col items-center justify-center rounded-lg border border-[var(--echo-border)] bg-[var(--echo-bg-surface)] p-6 text-center space-y-4">
           <CharacterRenderer
@@ -59,7 +74,7 @@ export default function CompanionPage() {
             preference={activePreference}
             state={settings?.pause_companion ? "SLEEPING" : animationState}
             speakingAmplitude={speakingAmplitude}
-            size={Math.round(170 * (settings?.companion_size ?? 1.0))}
+            size={Math.round(170 * effectiveSize)}
           />
           <p className="text-xs text-[var(--echo-fg-muted)]">
             Drag the floating core widget anywhere on screen, or click it to open the Mini Assistant.
@@ -123,7 +138,7 @@ export default function CompanionPage() {
               <div className="flex items-center justify-between text-sm">
                 <span className="font-medium">Companion Size</span>
                 <span className="font-mono text-xs text-[var(--echo-accent)]">
-                  {Math.round((settings?.companion_size ?? 1.0) * 100)}%
+                  {Math.round(effectiveSize * 100)}%
                 </span>
               </div>
               <input
@@ -131,22 +146,56 @@ export default function CompanionPage() {
                 min={0.6}
                 max={1.6}
                 step={0.05}
-                value={settings?.companion_size ?? 1.0}
-                onChange={(e) => patchSetting({ companion_size: parseFloat(e.target.value) })}
+                value={effectiveSize}
+                onChange={(e) => setSizeDraft(parseFloat(e.target.value))}
+                onMouseUp={() => {
+                  if (sizeDraft !== null) {
+                    const val = sizeDraft;
+                    setSizeDraft(null);
+                    void patchSetting({ companion_size: val });
+                  }
+                }}
+                onTouchEnd={() => {
+                  if (sizeDraft !== null) {
+                    const val = sizeDraft;
+                    setSizeDraft(null);
+                    void patchSetting({ companion_size: val });
+                  }
+                }}
+                onKeyUp={() => {
+                  if (sizeDraft !== null) {
+                    const val = sizeDraft;
+                    setSizeDraft(null);
+                    void patchSetting({ companion_size: val });
+                  }
+                }}
                 className="w-full accent-[var(--echo-accent)] cursor-pointer"
               />
             </div>
 
             <div className="space-y-2 border-t border-[var(--echo-border)] pt-4">
               <label className="text-sm font-medium">Global Keyboard Shortcut</label>
-              <div className="flex items-center gap-2">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const next = effectiveShortcut.trim();
+                  if (next) {
+                    setShortcutDraft(null);
+                    void patchSetting({ global_shortcut: next });
+                  }
+                }}
+                className="flex flex-wrap items-center gap-2"
+              >
                 <Input
-                  value={settings?.global_shortcut || "Ctrl+Shift+E"}
-                  onChange={(e) => patchSetting({ global_shortcut: e.target.value })}
+                  value={effectiveShortcut}
+                  onChange={(e) => setShortcutDraft(e.target.value)}
                   className="max-w-xs font-mono text-xs"
                 />
+                <Button size="sm" type="submit" variant="secondary" disabled={saving || !effectiveShortcut.trim()}>
+                  Save Shortcut
+                </Button>
                 <Badge tone="default">Toggle Companion / Mini</Badge>
-              </div>
+              </form>
             </div>
           </div>
 

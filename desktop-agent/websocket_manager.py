@@ -67,10 +67,6 @@ class BackendRelayClient:
                 if is_loopback:
                     connect_kwargs["proxy"] = None
                 async with websockets.connect(ws_url, **connect_kwargs) as ws:
-                    self.connected = True
-                    self.last_error = None
-                    backoff = 1.5
-
                     hello = {
                         "type": "hello",
                         "agent_id": creds["agent_id"],
@@ -80,26 +76,22 @@ class BackendRelayClient:
                         "agent_port": settings.echo_agent_port,
                     }
                     await ws.send(json.dumps(hello))
+                    self.connected = True
+                    self.last_error = None
+                    backoff = 1.5
+                    active_tasks: set[asyncio.Task[None]] = set()
+                    send_lock = asyncio.Lock()
 
-                    while not self._stop_event.is_set():
-                        raw = await ws.recv()
-                        msg = json.loads(raw)
-                        msg_type = msg.get("type")
-
-                        if msg_type == "ping":
-                            await ws.send(json.dumps({"type": "pong"}))
-                        elif msg_type == "emergency_stop":
-                            from permissions import EMERGENCY_STOP_EVENT
-                            from terminal import dev_server_manager
-
-                            EMERGENCY_STOP_EVENT.set()
-                            dev_server_manager.stop_all()
-                        elif msg_type == "execute_action":
-                            req_id = msg.get("request_id")
-                            action = str(msg.get("action") or "")
-                            args = msg.get("arguments") or {}
-                            confirmed = bool(msg.get("confirmed", False))
+                    async def _handle_action(msg_obj: dict[str, Any]) -> None:
+                        req_id = msg_obj.get("request_id")
+                        action = str(msg_obj.get("action") or "")
+                        args = msg_obj.get("arguments") or {}
+                        confirmed = bool(msg_obj.get("confirmed", False))
+                        try:
                             result = await self._dispatcher(action, args, confirmed)
+                        except Exception as exc:
+                            result = {"ok": False, "verified": False, "error": str(exc)}
+                        async with send_lock:
                             await ws.send(
                                 json.dumps(
                                     {
@@ -109,6 +101,36 @@ class BackendRelayClient:
                                     }
                                 )
                             )
+
+                    try:
+                        while not self._stop_event.is_set():
+                            raw = await ws.recv()
+                            try:
+                                msg = json.loads(raw)
+                            except (json.JSONDecodeError, TypeError, ValueError):
+                                continue
+                            msg_type = msg.get("type")
+
+                            if msg_type == "ping":
+                                async with send_lock:
+                                    await ws.send(json.dumps({"type": "pong"}))
+                            elif msg_type == "emergency_stop":
+                                from permissions import EMERGENCY_STOP_EVENT
+                                from terminal import dev_server_manager
+
+                                EMERGENCY_STOP_EVENT.set()
+                                dev_server_manager.stop_all()
+                                for t in list(active_tasks):
+                                    t.cancel()
+                            elif msg_type == "execute_action":
+                                task = asyncio.create_task(_handle_action(msg))
+                                active_tasks.add(task)
+                                task.add_done_callback(active_tasks.discard)
+                    finally:
+                        for t in list(active_tasks):
+                            t.cancel()
+                        if active_tasks:
+                            await asyncio.gather(*active_tasks, return_exceptions=True)
             except asyncio.CancelledError:
                 break
             except Exception as exc:

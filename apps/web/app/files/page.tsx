@@ -21,6 +21,7 @@ export default function FilesPage() {
     Array<{ filename: string; size_bytes: number }>
   >([]);
   const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const load = async () => {
@@ -47,29 +48,41 @@ export default function FilesPage() {
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setError(null);
     setUploading(true);
     try {
       await echoApi.uploadFile(file);
       await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "File upload failed.");
     } finally {
       setUploading(false);
+      e.target.value = "";
     }
   };
 
   const handleDownload = async (id: string, filename: string) => {
-    const token = getSessionToken();
-    const res = await fetch(`${getApiBaseUrl()}/api/v1/files/${id}/download`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      credentials: "include",
-    });
-    if (!res.ok) return;
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+    setError(null);
+    try {
+      const token = getSessionToken();
+      const res = await fetch(`${getApiBaseUrl()}/api/v1/files/${id}/download`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: "include",
+      });
+      if (!res.ok) {
+        setError(`Could not download '${filename}' (${res.status}).`);
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "File download failed.");
+    }
   };
 
   return (
@@ -88,6 +101,12 @@ export default function FilesPage() {
           </Button>
         </div>
       </div>
+
+      {error && (
+        <Card className="border-[var(--echo-danger)]/35 bg-[var(--echo-danger)]/10 p-3.5 text-xs text-[var(--echo-danger)]">
+          {error}
+        </Card>
+      )}
 
       <Card className="flex items-center gap-3 border-emerald-500/30 bg-emerald-500/10 p-4 text-xs">
         <ShieldCheck className="h-5 w-5 text-emerald-400 shrink-0" />
@@ -133,8 +152,13 @@ export default function FilesPage() {
                       size="icon"
                       variant="ghost"
                       onClick={async () => {
-                        await echoApi.deleteFile(f.id);
-                        await load();
+                        setError(null);
+                        try {
+                          await echoApi.deleteFile(f.id);
+                          await load();
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : "Could not delete file.");
+                        }
                       }}
                       title="Delete"
                     >

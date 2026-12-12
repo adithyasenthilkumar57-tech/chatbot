@@ -59,9 +59,12 @@ export default function HomePage() {
     return () => clearTimeout(timer);
   }, []);
 
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+
   const sendDirectMessage = async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
+    setOverviewError(null);
     setPrompt("");
     setSending(true);
     setLiveReply("");
@@ -85,9 +88,17 @@ export default function HomePage() {
             await refreshAll();
             echoApi.listTasks().then(setTasks).catch(() => {});
           },
+          onError: (err) => {
+            setOverviewError(err.message || "AI provider unavailable.");
+            if (!reply) setLiveReply(null);
+          },
         }
       );
       if (reply) voice.speakText(reply);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not send message.";
+      setOverviewError(msg);
+      setLiveReply(null);
     } finally {
       setSending(false);
     }
@@ -200,8 +211,10 @@ export default function HomePage() {
             </div>
           </form>
 
-          {(voice.errorMessage || screen.error) && (
-            <p className="text-xs text-[var(--echo-warning)]">{voice.errorMessage || screen.error}</p>
+          {(voice.errorMessage || screen.error || overviewError) && (
+            <p className="text-xs text-[var(--echo-danger)]">
+              {overviewError || voice.errorMessage || screen.error}
+            </p>
           )}
 
           {liveReply !== null && (

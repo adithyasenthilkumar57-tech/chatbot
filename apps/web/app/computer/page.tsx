@@ -45,6 +45,7 @@ export default function ComputerControlPage() {
   const [terminalOutput, setTerminalOutput] = useState<string | null>(null);
   const [screenshotSrc, setScreenshotSrc] = useState<string | null>(null);
   const [busyTerminal, setBusyTerminal] = useState(false);
+  const [busyStepId, setBusyStepId] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     try {
@@ -60,6 +61,8 @@ export default function ComputerControlPage() {
       }
       setWindows(winRes.windows);
       setRuns(runRes.runs);
+    } catch (err) {
+      setStatusNotice(err instanceof Error ? err.message : "Could not load computer telemetry.");
     } finally {
       setLoading(false);
     }
@@ -67,13 +70,33 @@ export default function ComputerControlPage() {
 
   useEffect(() => {
     let active = true;
-    if (active) {
-      void loadAll();
-    }
+    Promise.all([
+      echoApi.getSystemTelemetry(),
+      echoApi.listOpenWindows(),
+      echoApi.listAgentRuns(),
+    ])
+      .then(([telRes, winRes, runRes]) => {
+        if (!active) return;
+        setTelemetry(telRes.telemetry);
+        setAllowlistedApps(telRes.allowlisted_apps);
+        if (typeof telRes.telemetry.brightness_percent === "number") {
+          setBrightness(telRes.telemetry.brightness_percent);
+        }
+        setWindows(winRes.windows);
+        setRuns(runRes.runs);
+      })
+      .catch((err) => {
+        if (active) {
+          setStatusNotice(err instanceof Error ? err.message : "Could not load computer telemetry.");
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
     };
-  }, [loadAll]);
+  }, []);
 
   const handlePlanAndRun = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,26 +117,39 @@ export default function ComputerControlPage() {
 
   const handleAppLaunch = async (appId: string) => {
     setStatusNotice(null);
-    const res = await echoApi.proposeTool("launch_approved_app", { app_id: appId });
-    setStatusNotice(
-      res.status === "awaiting_approval"
-        ? `Action approval queued for '${appId}'. Approve it in Integrations/Approvals or switch to EXECUTE mode.`
-        : res.status === "blocked"
-        ? String(res.reason || "Blocked by current permission mode.")
-        : `Launched ${appId} safely.`
-    );
-    await loadAll();
+    try {
+      const res = await echoApi.proposeTool("launch_approved_app", { app_id: appId });
+      setStatusNotice(
+        res.status === "awaiting_approval"
+          ? `Action approval queued for '${appId}'. Approve it in Integrations/Approvals or switch to EXECUTE mode.`
+          : res.status === "blocked"
+          ? String(res.reason || "Blocked by current permission mode.")
+          : res.status === "failed"
+          ? String(res.error || `Failed to launch ${appId}.`)
+          : `Launched ${appId} safely.`
+      );
+      await loadAll();
+    } catch (err) {
+      setStatusNotice(err instanceof Error ? err.message : `Could not propose launching ${appId}.`);
+    }
   };
 
   const handleWindowControl = async (title: string, action: "focus" | "minimize" | "maximize") => {
-    const res = await echoApi.proposeTool("control_window", { title_query: title, action });
-    setStatusNotice(
-      res.status === "blocked"
-        ? String(res.reason)
-        : res.status === "awaiting_approval"
-        ? `Window ${action} queued for approval.`
-        : `Window '${title}' -> ${action}.`
-    );
+    setStatusNotice(null);
+    try {
+      const res = await echoApi.proposeTool("control_window", { title_query: title, action });
+      setStatusNotice(
+        res.status === "blocked"
+          ? String(res.reason)
+          : res.status === "awaiting_approval"
+          ? `Window ${action} queued for approval.`
+          : res.status === "failed"
+          ? String(res.error || `Window ${action} failed.`)
+          : `Window '${title}' -> ${action}.`
+      );
+    } catch (err) {
+      setStatusNotice(err instanceof Error ? err.message : "Window control request failed.");
+    }
   };
 
   return (
@@ -136,11 +172,16 @@ export default function ComputerControlPage() {
             size="sm"
             variant="danger"
             onClick={async () => {
-              const res = await echoApi.triggerEmergencyStop();
-              await Promise.all([loadAll(), refreshAll()]);
-              setStatusNotice(
-                `Emergency Stop activated: cancelled ${res.cancelled_runs} runs and reset policy to OBSERVE.`
-              );
+              setStatusNotice(null);
+              try {
+                const res = await echoApi.triggerEmergencyStop();
+                await Promise.all([loadAll(), refreshAll()]);
+                setStatusNotice(
+                  `Emergency Stop activated: cancelled ${res.cancelled_runs} runs and reset policy to OBSERVE.`
+                );
+              } catch (err) {
+                setStatusNotice(err instanceof Error ? err.message : "Emergency Stop request failed.");
+              }
             }}
           >
             <OctagonX className="h-3.5 w-3.5" /> Emergency Stop
@@ -188,8 +229,13 @@ export default function ComputerControlPage() {
               size="sm"
               variant="secondary"
               onClick={async () => {
-                const res = await echoApi.createDesktopAgentPairCode().catch(() => null);
-                if (res?.pair_code) setPairCode(res.pair_code);
+                setStatusNotice(null);
+                try {
+                  const res = await echoApi.createDesktopAgentPairCode();
+                  if (res?.pair_code) setPairCode(res.pair_code);
+                } catch (err) {
+                  setStatusNotice(err instanceof Error ? err.message : "Could not generate pairing code.");
+                }
               }}
             >
               <KeyRound className="h-3.5 w-3.5" /> Generate Pair Code
@@ -276,7 +322,7 @@ export default function ComputerControlPage() {
             </Button>
           </form>
           {terminalOutput && (
-            <pre className="max-h-40 overflow-auto rounded-xl border border-[var(--echo-border)] bg-black/50 p-3 font-mono text-[11px] text-emerald-300">
+            <pre className="max-h-40 overflow-auto rounded-xl border border-[var(--echo-border)] bg-[#0b0f17] p-3 font-mono text-[11px] text-emerald-300">
               {terminalOutput}
             </pre>
           )}
@@ -377,7 +423,7 @@ export default function ComputerControlPage() {
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
             placeholder="e.g. Inspect CPU & open windows, search project README, and launch Antigravity"
-            className="flex-1 min-w-[260px]"
+            className="flex-1 min-w-0"
           />
           <select
             value={planMode}
@@ -447,9 +493,18 @@ export default function ComputerControlPage() {
                           <div className="flex gap-1">
                             <Button
                               size="sm"
+                              disabled={busyStepId === st.id}
                               onClick={async () => {
-                                await echoApi.decideAgentStep(run.id, st.id, "approved");
-                                await loadAll();
+                                setStatusNotice(null);
+                                setBusyStepId(st.id);
+                                try {
+                                  await echoApi.decideAgentStep(run.id, st.id, "approved");
+                                  await loadAll();
+                                } catch (err) {
+                                  setStatusNotice(err instanceof Error ? err.message : "Step approval failed.");
+                                } finally {
+                                  setBusyStepId(null);
+                                }
                               }}
                             >
                               <CheckCircle2 className="h-3 w-3" /> Approve
@@ -457,9 +512,18 @@ export default function ComputerControlPage() {
                             <Button
                               size="sm"
                               variant="ghost"
+                              disabled={busyStepId === st.id}
                               onClick={async () => {
-                                await echoApi.decideAgentStep(run.id, st.id, "rejected");
-                                await loadAll();
+                                setStatusNotice(null);
+                                setBusyStepId(st.id);
+                                try {
+                                  await echoApi.decideAgentStep(run.id, st.id, "rejected");
+                                  await loadAll();
+                                } catch (err) {
+                                  setStatusNotice(err instanceof Error ? err.message : "Step rejection failed.");
+                                } finally {
+                                  setBusyStepId(null);
+                                }
                               }}
                             >
                               <XCircle className="h-3 w-3" /> Reject
@@ -501,8 +565,14 @@ export default function ComputerControlPage() {
                 size="sm"
                 variant="secondary"
                 onClick={async () => {
-                  const res = await echoApi.adjustVolume("down");
-                  setStatusNotice(`Volume command: ${String(res.status)}`);
+                  try {
+                    const res = await echoApi.adjustVolume("down");
+                    setStatusNotice(
+                      `Volume: ${String(res.reason || res.error || res.status || "updated")}`
+                    );
+                  } catch (err) {
+                    setStatusNotice(err instanceof Error ? err.message : "Volume command failed.");
+                  }
                 }}
               >
                 <Volume2 className="h-3.5 w-3.5" /> Vol -
@@ -511,8 +581,14 @@ export default function ComputerControlPage() {
                 size="sm"
                 variant="secondary"
                 onClick={async () => {
-                  const res = await echoApi.adjustVolume("up");
-                  setStatusNotice(`Volume command: ${String(res.status)}`);
+                  try {
+                    const res = await echoApi.adjustVolume("up");
+                    setStatusNotice(
+                      `Volume: ${String(res.reason || res.error || res.status || "updated")}`
+                    );
+                  } catch (err) {
+                    setStatusNotice(err instanceof Error ? err.message : "Volume command failed.");
+                  }
                 }}
               >
                 <Volume2 className="h-3.5 w-3.5" /> Vol +
@@ -521,8 +597,14 @@ export default function ComputerControlPage() {
                 size="sm"
                 variant="secondary"
                 onClick={async () => {
-                  const res = await echoApi.adjustVolume("mute");
-                  setStatusNotice(`Volume command: ${String(res.status)}`);
+                  try {
+                    const res = await echoApi.adjustVolume("mute");
+                    setStatusNotice(
+                      `Volume: ${String(res.reason || res.error || res.status || "updated")}`
+                    );
+                  } catch (err) {
+                    setStatusNotice(err instanceof Error ? err.message : "Volume command failed.");
+                  }
                 }}
               >
                 <VolumeX className="h-3.5 w-3.5" /> Mute
@@ -543,8 +625,14 @@ export default function ComputerControlPage() {
                 size="sm"
                 variant="secondary"
                 onClick={async () => {
-                  const res = await echoApi.adjustBrightness(brightness);
-                  setStatusNotice(`Brightness (${brightness}%): ${String(res.status)}`);
+                  try {
+                    const res = await echoApi.adjustBrightness(brightness);
+                    setStatusNotice(
+                      `Brightness (${brightness}%): ${String(res.reason || res.error || res.status || "updated")}`
+                    );
+                  } catch (err) {
+                    setStatusNotice(err instanceof Error ? err.message : "Brightness command failed.");
+                  }
                 }}
               >
                 Set {brightness}%

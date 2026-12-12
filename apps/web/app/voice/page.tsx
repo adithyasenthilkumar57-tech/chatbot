@@ -29,8 +29,11 @@ export default function VoicePage() {
 
   const [voices, setVoices] = useState<Array<{ id: string; label: string; recommended_for: string }>>([]);
   const [transcriptLog, setTranscriptLog] = useState<Array<{ who: string; text: string }>>([]);
+  const [controlError, setControlError] = useState<string | null>(null);
+  const [speedDraft, setSpeedDraft] = useState<number | null>(null);
 
   const handleSpokenQuery = async (text: string) => {
+    setControlError(null);
     setTranscriptLog((prev) => [...prev, { who: "You", text }]);
     try {
       const conv = await echoApi.createConversation({
@@ -52,12 +55,18 @@ export default function VoicePage() {
               voice.speakText(reply);
             }
           },
+          onError: (err) => {
+            setControlError(err.message || "AI provider unavailable for voice turn.");
+            setTranscriptLog((prev) => [...prev, { who: "System", text: err.message }]);
+          },
         }
       );
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unable to process voice turn.";
+      setControlError(msg);
       setTranscriptLog((prev) => [
         ...prev,
-        { who: "System", text: "Unable to process voice turn." },
+        { who: "System", text: msg },
       ]);
     }
   };
@@ -73,9 +82,14 @@ export default function VoicePage() {
   }, []);
 
   const toggleMicPermission = async () => {
-    const next = !settings?.mic_permission_granted;
-    await echoApi.updatePermission("mic", next);
-    await refreshAll();
+    setControlError(null);
+    try {
+      const next = !settings?.mic_permission_granted;
+      await echoApi.updatePermission("mic", next);
+      await refreshAll();
+    } catch (err) {
+      setControlError(err instanceof Error ? err.message : "Could not update microphone permission.");
+    }
   };
 
   return (
@@ -193,8 +207,8 @@ export default function VoicePage() {
             </Button>
           </div>
 
-          {voice.errorMessage && (
-            <p className="text-xs text-amber-400">{voice.errorMessage}</p>
+          {(voice.errorMessage || controlError) && (
+            <p className="text-xs text-[var(--echo-danger)]">{controlError || voice.errorMessage}</p>
           )}
         </div>
 
@@ -207,8 +221,13 @@ export default function VoicePage() {
               <select
                 value={activePreference?.voice_name || "Fenrir"}
                 onChange={async (e) => {
-                  await echoApi.updateCharacterPref({ voice_name: e.target.value });
-                  await refreshAll();
+                  setControlError(null);
+                  try {
+                    await echoApi.updateCharacterPref({ voice_name: e.target.value });
+                    await refreshAll();
+                  } catch (err) {
+                    setControlError(err instanceof Error ? err.message : "Could not change voice.");
+                  }
                 }}
                 className="h-9 w-full rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-sm"
               >
@@ -223,19 +242,36 @@ export default function VoicePage() {
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs">
                 <span className="text-[var(--echo-fg-muted)]">Speaking Speed</span>
-                <span className="font-mono">{activePreference?.speaking_speed ?? 1.0}x</span>
+                <span className="font-mono">{speedDraft ?? activePreference?.speaking_speed ?? 1.0}x</span>
               </div>
               <input
                 type="range"
                 min={0.6}
                 max={1.6}
                 step={0.05}
-                value={activePreference?.speaking_speed ?? 1.0}
-                onChange={async (e) => {
-                  await echoApi.updateCharacterPref({
-                    speaking_speed: parseFloat(e.target.value),
-                  });
-                  await refreshAll();
+                value={speedDraft ?? activePreference?.speaking_speed ?? 1.0}
+                onChange={(e) => setSpeedDraft(parseFloat(e.target.value))}
+                onMouseUp={async () => {
+                  if (speedDraft === null) return;
+                  const next = speedDraft;
+                  setSpeedDraft(null);
+                  try {
+                    await echoApi.updateCharacterPref({ speaking_speed: next });
+                    await refreshAll();
+                  } catch (err) {
+                    setControlError(err instanceof Error ? err.message : "Could not update speaking speed.");
+                  }
+                }}
+                onTouchEnd={async () => {
+                  if (speedDraft === null) return;
+                  const next = speedDraft;
+                  setSpeedDraft(null);
+                  try {
+                    await echoApi.updateCharacterPref({ speaking_speed: next });
+                    await refreshAll();
+                  } catch (err) {
+                    setControlError(err instanceof Error ? err.message : "Could not update speaking speed.");
+                  }
                 }}
                 className="w-full accent-[var(--echo-accent)] cursor-pointer"
               />
@@ -247,8 +283,13 @@ export default function VoicePage() {
                 <select
                   value={activePreference?.language || "en-US"}
                   onChange={async (e) => {
-                    await echoApi.updateCharacterPref({ language: e.target.value });
-                    await refreshAll();
+                    setControlError(null);
+                    try {
+                      await echoApi.updateCharacterPref({ language: e.target.value });
+                      await refreshAll();
+                    } catch (err) {
+                      setControlError(err instanceof Error ? err.message : "Could not update language.");
+                    }
                   }}
                   className="h-9 w-full rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-xs"
                 >
@@ -265,10 +306,15 @@ export default function VoicePage() {
                   variant={settings?.voice_wake_word_enabled ? "primary" : "secondary"}
                   className="w-full"
                   onClick={async () => {
-                    await echoApi.updateSettings({
-                      voice_wake_word_enabled: !settings?.voice_wake_word_enabled,
-                    });
-                    await refreshAll();
+                    setControlError(null);
+                    try {
+                      await echoApi.updateSettings({
+                        voice_wake_word_enabled: !settings?.voice_wake_word_enabled,
+                      });
+                      await refreshAll();
+                    } catch (err) {
+                      setControlError(err instanceof Error ? err.message : "Could not update wake word setting.");
+                    }
                   }}
                 >
                   {settings?.voice_wake_word_enabled ? "Enabled" : "Disabled (Default)"}

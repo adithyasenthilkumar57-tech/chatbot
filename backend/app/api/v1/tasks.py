@@ -5,9 +5,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import ensure_owned_record, get_current_user
 from app.database.session import get_db
-from app.models.productivity import Reminder, Task
+from app.models.productivity import Project, Reminder, Task
 from app.models.user import User
 from app.schemas.all import (
     ReminderCreate,
@@ -20,6 +20,14 @@ from app.schemas.all import (
 
 
 router = APIRouter(tags=["productivity"])
+
+
+def _normalize_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 @router.get("/tasks", response_model=list[TaskOut])
@@ -43,6 +51,7 @@ async def create_task(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    await ensure_owned_record(db, Project, payload.project_id, user.id, "Project")
     task = Task(
         user_id=user.id,
         project_id=payload.project_id,
@@ -50,7 +59,7 @@ async def create_task(
         description=payload.description,
         priority=payload.priority,
         category=payload.category,
-        due_at=payload.due_at,
+        due_at=_normalize_utc(payload.due_at),
     )
     db.add(task)
     await db.commit()
@@ -71,6 +80,8 @@ async def update_task(
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found.")
     updates = payload.model_dump(exclude_none=True)
+    if "due_at" in updates:
+        updates["due_at"] = _normalize_utc(updates["due_at"])
     for k, v in updates.items():
         setattr(task, k, v)
     if updates.get("status") == "completed" and task.completed_at is None:
@@ -137,12 +148,13 @@ async def create_reminder(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    await ensure_owned_record(db, Task, payload.task_id, user.id, "Task")
     rem = Reminder(
         user_id=user.id,
         task_id=payload.task_id,
         title=payload.title.strip(),
         message=payload.message,
-        remind_at=payload.remind_at,
+        remind_at=_normalize_utc(payload.remind_at),
         confirmed_by_user=payload.confirmed_by_user,
         status="scheduled" if payload.confirmed_by_user else "pending_confirmation",
         channel=payload.channel,
@@ -188,6 +200,8 @@ async def update_reminder(
     if rem is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reminder not found.")
     for k, v in payload.model_dump(exclude_none=True).items():
+        if k == "remind_at":
+            v = _normalize_utc(v)
         setattr(rem, k, v)
     await db.commit()
     await db.refresh(rem)
