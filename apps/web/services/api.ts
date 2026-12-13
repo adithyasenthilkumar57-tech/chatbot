@@ -219,6 +219,7 @@ export interface EchoUser {
   id: string;
   email: string;
   username: string;
+  supabase_user_id?: string | null;
   is_active: boolean;
   created_at: string;
   profile?: UserProfile | null;
@@ -548,6 +549,12 @@ export const echoApi = {
     apiFetch<{ access_token: string; user: EchoUser }>("/auth/login", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  supabaseExchange: (access_token: string) =>
+    apiFetch<{ access_token: string; user: EchoUser }>("/auth/supabase-exchange", {
+      method: "POST",
+      body: JSON.stringify({ access_token }),
     }),
 
   logout: () => apiFetch("/auth/logout", { method: "POST" }),

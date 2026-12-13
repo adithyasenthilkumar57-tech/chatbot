@@ -183,6 +183,18 @@ async def init_db_models() -> None:
         # Ensure columns added in v1.1 exist if upgrading an existing SQLite/Postgres DB
         dialect = conn.dialect.name
         if dialect == "sqlite":
+            res_users = await conn.execute(text("PRAGMA table_info(users)"))
+            user_cols = {row[1] for row in res_users.fetchall()}
+            if "supabase_user_id" not in user_cols:
+                await conn.execute(
+                    text("ALTER TABLE users ADD COLUMN supabase_user_id VARCHAR(64)")
+                )
+            await conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_supabase_user_id ON users (supabase_user_id)"
+                )
+            )
+
             res = await conn.execute(text("PRAGMA table_info(user_settings)"))
             existing_cols = {row[1] for row in res.fetchall()}
             for col_name, col_def in _USER_SETTINGS_NEW_COLUMNS:
@@ -191,6 +203,14 @@ async def init_db_models() -> None:
                         text(f"ALTER TABLE user_settings ADD COLUMN {col_name} {col_def}")
                     )
         elif dialect == "postgresql":
+            await conn.execute(
+                text("ALTER TABLE users ADD COLUMN IF NOT EXISTS supabase_user_id VARCHAR(64)")
+            )
+            await conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_supabase_user_id ON users (supabase_user_id)"
+                )
+            )
             for col_name, col_def in _USER_SETTINGS_NEW_COLUMNS:
                 if col_name == "provider_priority_json":
                     pg_def = "JSON NOT NULL DEFAULT '[\"gemini\",\"groq\",\"ollama\"]'::json"

@@ -1,6 +1,9 @@
 """Authentication, user identity, full data export, and account deletion endpoints."""
 
+import re
+import secrets
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+import httpx
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,7 +14,6 @@ from app.api.deps import get_current_user, get_optional_current_user
 from app.api.v1.settings import serialize_user_settings
 from app.core.config import IS_VERCEL, get_settings
 from app.core.rate_limit import enforce_rate_limit
-import secrets
 from app.core.security import create_access_token, hash_password, verify_password
 from app.database.session import get_db
 from app.models.character import CharacterPreference
@@ -24,6 +26,7 @@ from app.schemas.all import (
     AuthResponse,
     LoginRequest,
     RegisterRequest,
+    SupabaseExchangeRequest,
     UserOut,
     UserProfileOut,
     UserSettingsOut,
@@ -81,6 +84,7 @@ async def _build_user_out(db: AsyncSession, user: User) -> UserOut:
         id=user.id,
         email=user.email,
         username=user.username,
+        supabase_user_id=user.supabase_user_id,
         is_active=user.is_active,
         created_at=user.created_at,
         profile=UserProfileOut.model_validate(profile) if profile else None,
@@ -238,6 +242,264 @@ async def local_workspace_session(
     return AuthResponse(access_token=token, user=await _build_user_out(db, user))
 
 
+async def _verify_supabase_access_token(
+    access_token: str, supabase_url: str, supabase_key: str
+) -> dict:
+    """Validate a Supabase user access token directly with Supabase Auth /auth/v1/user."""
+    headers = {
+        "apikey": supabase_key,
+        "Authorization": f"Bearer {access_token}",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(f"{supabase_url}/auth/v1/user", headers=headers)
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to reach Supabase authentication service.",
+        ) from exc
+
+    if resp.status_code in {401, 403}:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired Supabase session.",
+        )
+    if resp.status_code >= 500:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Supabase authentication service is temporarily unavailable.",
+        )
+    if resp.status_code != 200:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Could not verify Supabase session.",
+        )
+    data = resp.json()
+    if not isinstance(data, dict) or not data.get("id"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Supabase session returned an incomplete user identity.",
+        )
+    return data
+
+
+async def _generate_unique_username(
+    db: AsyncSession, email: str, preferred: str | None = None
+) -> str:
+    raw = (preferred or email.split("@", 1)[0] or "echo_user").lower().strip()
+    cleaned = re.sub(r"[^a-z0-9_.\-]+", "_", raw).strip("._-")
+    if len(cleaned) < 3:
+        cleaned = f"{cleaned or 'echo'}_user"
+    base = cleaned[:32]
+
+    for attempt in range(10):
+        candidate = base if attempt == 0 else f"{base[:26]}_{secrets.token_hex(3)}"
+        exists = (
+            await db.execute(select(User.id).where(User.username == candidate).limit(1))
+        ).scalar_one_or_none()
+        if exists is None:
+            return candidate
+    return f"echo_{secrets.token_hex(6)}"
+
+
+@router.post("/supabase-exchange", response_model=AuthResponse)
+async def supabase_exchange(
+    payload: SupabaseExchangeRequest,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+):
+    """Verify a Supabase JWT, link supabase_user_id to ECHO User, sync profile, and set session cookie."""
+    await enforce_rate_limit(request, scope="auth_supabase", limit=45)
+    settings = get_settings()
+    supabase_url = settings.active_supabase_url
+    supabase_key = settings.active_supabase_key
+    if not supabase_url or not supabase_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Supabase authentication is not configured on the backend.",
+        )
+
+    supa_user = await _verify_supabase_access_token(
+        payload.access_token.strip(), supabase_url, supabase_key
+    )
+    supabase_id = str(supa_user["id"]).strip()[:64]
+    raw_email = str(supa_user.get("email") or "").strip().lower()
+    if not raw_email or "@" not in raw_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Supabase account is missing a valid email address.",
+        )
+
+    user_meta = (
+        supa_user.get("user_metadata")
+        if isinstance(supa_user.get("user_metadata"), dict)
+        else {}
+    )
+    app_meta = (
+        supa_user.get("app_metadata")
+        if isinstance(supa_user.get("app_metadata"), dict)
+        else {}
+    )
+    identities = (
+        supa_user.get("identities")
+        if isinstance(supa_user.get("identities"), list)
+        else []
+    )
+    identity_data = (
+        identities[0].get("identity_data")
+        if identities
+        and isinstance(identities[0], dict)
+        and isinstance(identities[0].get("identity_data"), dict)
+        else {}
+    )
+    combined_meta = {**identity_data, **user_meta}
+
+    provider = str(app_meta.get("provider") or "supabase").strip().lower()
+    is_email_verified = bool(
+        supa_user.get("email_confirmed_at")
+        or supa_user.get("confirmed_at")
+        or combined_meta.get("email_verified")
+        or provider == "google"
+    )
+
+    display_name_raw = (
+        combined_meta.get("full_name")
+        or combined_meta.get("name")
+        or combined_meta.get("preferred_username")
+        or combined_meta.get("user_name")
+        or raw_email.split("@", 1)[0]
+    )
+    display_name = str(display_name_raw).strip()[:120] or raw_email.split("@", 1)[0][:120]
+    preferred_username = (
+        str(combined_meta.get("preferred_username") or combined_meta.get("user_name") or "").strip()
+        or None
+    )
+
+    avatar_raw = combined_meta.get("avatar_url") or combined_meta.get("picture")
+    avatar_url: str | None = None
+    if isinstance(avatar_raw, str):
+        candidate_avatar = avatar_raw.strip()
+        if candidate_avatar.startswith(("https://", "http://")):
+            avatar_url = candidate_avatar[:512]
+
+    user = (
+        await db.execute(select(User).where(User.supabase_user_id == supabase_id).limit(1))
+    ).scalars().first()
+    created_new = False
+
+    if user is not None:
+        if not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This ECHO account has been deactivated.",
+            )
+        if is_email_verified and raw_email != user.email:
+            email_owner = (
+                await db.execute(
+                    select(User.id).where(User.email == raw_email, User.id != user.id).limit(1)
+                )
+            ).scalar_one_or_none()
+            if email_owner is None:
+                user.email = raw_email
+        if is_email_verified and not user.is_verified:
+            user.is_verified = True
+    else:
+        existing_by_email = (
+            await db.execute(select(User).where(User.email == raw_email).limit(1))
+        ).scalars().first()
+        if existing_by_email is not None:
+            if (
+                existing_by_email.supabase_user_id
+                and existing_by_email.supabase_user_id != supabase_id
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This email is already linked to another Supabase user.",
+                )
+            if not is_email_verified:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Verify your email address in Supabase before linking this account.",
+                )
+            if not existing_by_email.is_active:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="This ECHO account has been deactivated.",
+                )
+            user = existing_by_email
+            user.supabase_user_id = supabase_id
+            user.is_verified = True
+        else:
+            username = await _generate_unique_username(db, raw_email, preferred_username)
+            user = User(
+                email=raw_email,
+                username=username,
+                supabase_user_id=supabase_id,
+                password_hash=hash_password(secrets.token_urlsafe(32)),
+                is_active=True,
+                is_verified=is_email_verified,
+            )
+            created_new = True
+            db.add(user)
+            await db.flush()
+            await bootstrap_user_defaults(db, user, display_name)
+            await db.flush()
+
+    profile = (
+        await db.execute(select(UserProfile).where(UserProfile.user_id == user.id))
+    ).scalar_one_or_none()
+    if profile is None:
+        profile = UserProfile(
+            user_id=user.id,
+            display_name=display_name,
+            avatar_url=avatar_url,
+        )
+        db.add(profile)
+    else:
+        if avatar_url:
+            profile.avatar_url = avatar_url
+        if not profile.display_name or profile.display_name == user.username:
+            profile.display_name = display_name
+
+    try:
+        await record_audit(
+            db,
+            user_id=user.id,
+            event_type="auth_supabase_register" if created_new else "auth_supabase_login",
+            resource_type="user",
+            resource_id=user.id,
+            ip_address=request.client.host if request.client else None,
+            details={"provider": provider, "supabase_user_id": supabase_id},
+        )
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        existing_retry = (
+            await db.execute(
+                select(User)
+                .where(or_(User.supabase_user_id == supabase_id, User.email == raw_email))
+                .limit(1)
+            )
+        ).scalars().first()
+        if existing_retry is None or (
+            existing_retry.supabase_user_id
+            and existing_retry.supabase_user_id != supabase_id
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Account conflict while linking Supabase user.",
+            ) from exc
+        user = existing_retry
+
+    await db.refresh(user)
+    token = create_access_token(
+        user.id, {"username": user.username, "supabase_user_id": supabase_id}
+    )
+    _set_auth_cookie(response, request, token)
+    return AuthResponse(access_token=token, user=await _build_user_out(db, user))
+
+
 @router.post("/logout")
 async def logout(request: Request, response: Response):
     _clear_auth_cookie(response, request)
@@ -284,7 +546,13 @@ async def export_user_data(
     await db.commit()
 
     return {
-        "user": {"id": user.id, "email": user.email, "username": user.username, "created_at": user.created_at.isoformat()},
+        "user": {
+            "id": user.id,
+            "email": user.email,
+            "username": user.username,
+            "supabase_user_id": user.supabase_user_id,
+            "created_at": user.created_at.isoformat(),
+        },
         "profile": UserProfileOut.model_validate(profile).model_dump() if profile else None,
         "memories": [{"id": m.id, "category": m.category, "title": m.title, "content": m.content, "created_at": m.created_at.isoformat()} for m in memories],
         "projects": [{"id": p.id, "name": p.name, "description": p.description, "status": p.status} for p in projects],

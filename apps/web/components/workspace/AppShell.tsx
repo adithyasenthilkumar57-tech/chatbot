@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -32,10 +33,45 @@ import {
 } from "lucide-react";
 import { useEcho } from "@/hooks/EchoProvider";
 import { echoApi } from "@/services/api";
-import { CharacterRenderer } from "@/components/character/CharacterRenderer";
 import { Badge, Button, cn } from "@/components/ui/primitives";
 import { FloatingCompanionWidget } from "@/components/companion/FloatingCompanionWidget";
 import { MiniAssistantPanel } from "@/components/companion/MiniAssistantPanel";
+
+function UserAvatar({
+  name,
+  avatarUrl,
+}: {
+  name: string;
+  avatarUrl?: string | null;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const initial = (name.trim().charAt(0) || "E").toUpperCase();
+
+  if (avatarUrl && !imgFailed) {
+    return (
+      <Image
+        key={avatarUrl}
+        src={avatarUrl}
+        alt={name}
+        width={32}
+        height={32}
+        unoptimized
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
+        className="h-8 w-8 shrink-0 rounded-full object-cover border border-[var(--echo-sidebar-border)]"
+      />
+    );
+  }
+
+  return (
+    <div
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--echo-accent)]/40 bg-[var(--echo-sidebar-surface)] text-xs font-semibold text-[var(--echo-accent)]"
+      aria-hidden="true"
+    >
+      {initial}
+    </div>
+  );
+}
 
 export const NAV_GROUPS = [
   {
@@ -82,7 +118,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const {
     user,
     loading,
-    characters,
     settings,
     conversations,
     activeConversationId,
@@ -96,6 +131,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setMiniOpen,
     refreshAll,
   } = useEcho();
+
+  const isAuthRoute =
+    pathname === "/login" || pathname === "/register" || pathname === "/auth/callback";
+  const isOverlayRoute = pathname === "/floating" || pathname === "/mini";
+
+  useEffect(() => {
+    if (!loading && !user && !isAuthRoute && !isOverlayRoute) {
+      router.replace("/login");
+    }
+  }, [loading, user, isAuthRoute, isOverlayRoute, router]);
 
   useEffect(() => {
     let focusOutTimer: ReturnType<typeof setTimeout> | null = null;
@@ -151,12 +196,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
-  if (pathname === "/floating" || pathname === "/mini") {
+  if (isOverlayRoute) {
     return <>{children}</>;
   }
 
-  if (pathname === "/login" || pathname === "/register") {
-    return <div className="echo-workspace-bg min-h-screen text-[var(--echo-fg)]">{children}</div>;
+  if (isAuthRoute) {
+    return <div className="echo-workspace-bg min-h-dvh text-[var(--echo-fg)]">{children}</div>;
   }
 
   if (loading) {
@@ -177,39 +222,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (!user) {
     return (
       <div className="echo-workspace-bg flex min-h-dvh items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-surface)] p-8 text-center space-y-6">
-          <div className="mx-auto flex justify-center">
-            <CharacterRenderer
-              character={characters[0] || null}
-              state="IDLE"
-              size={140}
-              showStateBadge={false}
-            />
+        <div className="flex flex-col items-center gap-3 text-center">
+          <div className="h-9 w-9 rounded-md border border-sky-500/40 bg-[#111521] flex items-center justify-center">
+            <span className="h-2.5 w-2.5 rounded-full bg-[var(--echo-accent)] animate-pulse" />
           </div>
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--echo-accent)]">
-              Personal AI Operating Assistant
-            </div>
-            <h1 className="text-2xl font-semibold tracking-tight text-[var(--echo-fg)]">ECHO</h1>
-            <p className="text-sm text-[var(--echo-fg-muted)]">
-              Sign in or create an account to access your private assistant workspace.
-            </p>
-          </div>
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:justify-center">
-            <Button variant="accent" onClick={() => router.push("/login")}>
-              Sign In
-            </Button>
-            <Button variant="secondary" onClick={() => router.push("/register")}>
-              Create Account
-            </Button>
-          </div>
-        </div>
-        <div hidden aria-hidden="true">
-          {children}
+          <p className="text-xs font-medium tracking-wider uppercase text-[var(--echo-fg-muted)]">
+            Redirecting to Sign In
+          </p>
+          <Link href="/login" className="text-xs text-[var(--echo-accent)] hover:underline">
+            Continue to login
+          </Link>
         </div>
       </div>
     );
   }
+
+  const displayName = user.profile?.display_name || user.username;
 
   const renderSidebarBody = (isCollapsed: boolean, mobileMode = false) => (
     <div className="flex h-full flex-col">
@@ -438,16 +466,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <div
           className={cn(
-            "flex items-center border-t border-[var(--echo-sidebar-border)] pt-2.5",
-            isCollapsed ? "flex-col gap-2" : "justify-between px-1"
+            "flex items-center border-t border-[var(--echo-sidebar-border)] pt-2.5 gap-2",
+            isCollapsed ? "flex-col" : "justify-between px-1"
           )}
         >
-          {!isCollapsed && (
-            <span className="truncate font-medium text-[var(--echo-sidebar-fg)] max-w-[125px]">
-              {user.profile?.display_name || user.username}
-            </span>
+          {isCollapsed ? (
+            <div title={`${displayName} (${user.email})`}>
+              <UserAvatar name={displayName} avatarUrl={user.profile?.avatar_url} />
+            </div>
+          ) : (
+            <Link
+              href="/settings"
+              onClick={() => setMobileDrawerOpen(false)}
+              className="flex items-center gap-2.5 min-w-0 flex-1 rounded-md py-0.5 hover:opacity-90"
+              title={`${displayName} (${user.email})`}
+            >
+              <UserAvatar name={displayName} avatarUrl={user.profile?.avatar_url} />
+              <div className="min-w-0">
+                <div className="truncate font-medium text-[var(--echo-sidebar-fg)] text-xs">
+                  {displayName}
+                </div>
+                <div className="truncate text-[10px] text-[var(--echo-sidebar-muted)]">
+                  {user.email}
+                </div>
+              </div>
+            </Link>
           )}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={toggleTheme}
@@ -458,7 +503,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
             <button
               type="button"
-              onClick={logout}
+              onClick={async () => {
+                setMobileDrawerOpen(false);
+                await logout();
+                router.replace("/login");
+              }}
               title="Sign out"
               className="rounded p-1.5 text-[var(--echo-sidebar-muted)] hover:bg-[var(--echo-sidebar-hover)] hover:text-[var(--echo-sidebar-fg)] cursor-pointer"
             >

@@ -18,6 +18,10 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class SupabaseExchangeRequest(BaseModel):
+    access_token: str = Field(min_length=16, max_length=8192)
+
+
 class UserProfileOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     display_name: str
@@ -123,6 +127,7 @@ class UserOut(BaseModel):
     id: str
     email: str
     username: str
+    supabase_user_id: str | None = None
     is_active: bool
     created_at: datetime
     profile: UserProfileOut | None = None

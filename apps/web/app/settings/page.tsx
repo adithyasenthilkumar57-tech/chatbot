@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Image from "next/image";
 import {
   CameraOff,
   Cpu,
@@ -113,6 +114,7 @@ function SettingsInner({
   const [ollamaTestMsg, setOllamaTestMsg] = useState<string | null>(null);
   const [validateLive, setValidateLive] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
 
   const loadProviders = () => {
     echoApi
@@ -463,6 +465,38 @@ function SettingsInner({
         </div>
 
         <form onSubmit={handleSaveProfileAndAi} className="space-y-4">
+          {user && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] p-3.5">
+              <div className="flex items-center gap-3 min-w-0">
+                {user.profile?.avatar_url && !avatarFailed ? (
+                  <Image
+                    src={user.profile.avatar_url}
+                    alt={user.profile?.display_name || user.username}
+                    width={40}
+                    height={40}
+                    unoptimized
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarFailed(true)}
+                    className="h-10 w-10 shrink-0 rounded-full object-cover border border-[var(--echo-border)]"
+                  />
+                ) : (
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--echo-accent)]/35 bg-[var(--echo-bg-surface)] text-sm font-semibold text-[var(--echo-accent)]">
+                    {(user.profile?.display_name || user.username || "E").charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-medium text-[var(--echo-fg)]">
+                    {user.profile?.display_name || user.username}
+                  </div>
+                  <div className="truncate text-xs text-[var(--echo-fg-muted)]">{user.email}</div>
+                </div>
+              </div>
+              <Badge tone={user.supabase_user_id ? "success" : "default"}>
+                {user.supabase_user_id ? "Supabase Linked" : "Local Account"}
+              </Badge>
+            </div>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-1.5">
               <label className="text-xs text-[var(--echo-fg-muted)]">Provider Switching Mode</label>

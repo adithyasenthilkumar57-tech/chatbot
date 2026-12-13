@@ -66,6 +66,11 @@ class Settings(BaseSettings):
     echo_access_token_expire_minutes: int = 1440
     echo_local_auto_workspace: bool = Field(default=(not IS_VERCEL), alias="ECHO_LOCAL_AUTO_WORKSPACE")
 
+    # Supabase Auth (URL + Publishable Key; never commit real production credentials)
+    supabase_url: str | None = Field(default=None, alias="SUPABASE_URL")
+    supabase_publishable_key: str | None = Field(default=None, alias="SUPABASE_PUBLISHABLE_KEY")
+    supabase_anon_key: str | None = Field(default=None, alias="SUPABASE_ANON_KEY")
+
     # Local Desktop Agent Relay
     echo_desktop_agent_url: str = Field(default="http://127.0.0.1:8765", alias="ECHO_DESKTOP_AGENT_URL")
     echo_backend_agent_secret: str | None = Field(default=None, alias="ECHO_BACKEND_AGENT_SECRET")
@@ -86,7 +91,15 @@ class Settings(BaseSettings):
     echo_max_upload_mb: int = 25
     echo_rate_limit_per_minute: int = 90
 
-    @field_validator("gemini_api_key", "google_api_key", "groq_api_key", mode="before")
+    @field_validator(
+        "gemini_api_key",
+        "google_api_key",
+        "groq_api_key",
+        "supabase_url",
+        "supabase_publishable_key",
+        "supabase_anon_key",
+        mode="before",
+    )
     @classmethod
     def _clean_placeholder_key(cls, value: str | None) -> str | None:
         if value is None:
@@ -96,6 +109,8 @@ class Settings(BaseSettings):
             "your_key_here",
             "YOUR_NEW_GROQ_API_KEY",
             "YOUR_GROQ_API_KEY",
+            "sb_publishable_your_key_here",
+            "https://your-project-ref.supabase.co",
             "REPLACE_ME",
             "none",
             "null",
@@ -112,6 +127,41 @@ class Settings(BaseSettings):
     def active_groq_api_key(self) -> str | None:
         """Return the configured server-level Groq API key if valid."""
         return self.groq_api_key
+
+    @property
+    def active_supabase_url(self) -> str | None:
+        """Return validated Supabase project URL without trailing slash."""
+        raw = self.supabase_url or os.environ.get("NEXT_PUBLIC_SUPABASE_URL")
+        if not raw:
+            return None
+        cleaned = raw.strip().rstrip("/")
+        if not cleaned or cleaned == "https://your-project-ref.supabase.co":
+            return None
+        parsed = urlparse(cleaned)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            return None
+        return cleaned
+
+    @property
+    def active_supabase_key(self) -> str | None:
+        """Return configured Supabase publishable/anon key."""
+        raw = (
+            self.supabase_publishable_key
+            or self.supabase_anon_key
+            or os.environ.get("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")
+            or os.environ.get("NEXT_PUBLIC_SUPABASE_ANON_KEY")
+        )
+        if not raw:
+            return None
+        cleaned = raw.strip()
+        if not cleaned or cleaned in {"sb_publishable_your_key_here", "REPLACE_ME"}:
+            return None
+        return cleaned
+
+    @property
+    def is_supabase_configured(self) -> bool:
+        """Return True when both Supabase URL and key are configured."""
+        return bool(self.active_supabase_url and self.active_supabase_key)
 
     @property
     def cors_origins_list(self) -> list[str]:

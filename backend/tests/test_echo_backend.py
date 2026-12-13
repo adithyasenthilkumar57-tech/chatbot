@@ -23,6 +23,9 @@ os.environ["ECHO_STORAGE_DIR"] = str(TEST_STORAGE)
 os.environ["GEMINI_API_KEY"] = ""
 os.environ["ECHO_JWT_SECRET"] = "test-jwt-secret-key-at-least-32-chars-long"
 os.environ["ECHO_ENCRYPTION_KEY"] = "test-encryption-key-at-least-32-chars"
+os.environ["SUPABASE_URL"] = ""
+os.environ["SUPABASE_PUBLISHABLE_KEY"] = ""
+os.environ["SUPABASE_ANON_KEY"] = ""
 
 from app.core.config import get_settings  # noqa: E402
 get_settings.cache_clear()
@@ -1120,5 +1123,193 @@ async def test_audit_runtime_and_security_regressions():
             assert res_long.status_code == 200
             assert "Latest turn seen!" in res_long.text
         assert any("TURN_35_LATEST_PROMPT" in m.get("content", "") for m in captured_messages)
+
+
+@pytest.mark.asyncio
+async def test_supabase_exchange_account_linking_and_isolation():
+    import httpx
+    from sqlalchemy import select as sa_select
+    from app.models.user import User
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # 1. Returns 503 cleanly when Supabase backend env vars are not configured
+        unconfigured = await client.post(
+            "/api/v1/auth/supabase-exchange",
+            json={"access_token": "supa_dummy_token_1234567890"},
+        )
+        assert unconfigured.status_code == 503
+
+    env_patch = {
+        "SUPABASE_URL": "https://example.supabase.co",
+        "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test_key_only",
+    }
+    try:
+        with patch.dict(os.environ, env_patch):
+            get_settings.cache_clear()
+
+            supa_google_user = {
+                "id": "supa-uid-google-1001",
+                "email": "GoogleUser@example.com",
+                "email_confirmed_at": "2026-12-10T10:00:00Z",
+                "app_metadata": {"provider": "google"},
+                "user_metadata": {
+                    "full_name": "Alex Rivera",
+                    "avatar_url": "https://lh3.googleusercontent.com/a/test-avatar-1",
+                    "email_verified": True,
+                },
+            }
+            supa_second_user = {
+                "id": "supa-uid-email-2002",
+                "email": "second_supa@example.com",
+                "email_confirmed_at": "2026-12-10T10:05:00Z",
+                "app_metadata": {"provider": "email"},
+                "user_metadata": {"full_name": "Second Operator"},
+            }
+
+            orig_httpx_get = httpx.AsyncClient.get
+
+            async def mock_httpx_get(self, url, headers=None, **kwargs):
+                if str(url) != "https://example.supabase.co/auth/v1/user":
+                    return await orig_httpx_get(self, url, headers=headers, **kwargs)
+                assert headers["apikey"] == "sb_publishable_test_key_only"
+                auth_header = headers.get("Authorization", "")
+                if auth_header == "Bearer supa-token-google-1001":
+                    return httpx.Response(200, json=supa_google_user)
+                if auth_header == "Bearer supa-token-google-1002":
+                    updated = {
+                        **supa_google_user,
+                        "user_metadata": {
+                            **supa_google_user["user_metadata"],
+                            "avatar_url": "https://lh3.googleusercontent.com/a/test-avatar-updated",
+                        },
+                    }
+                    return httpx.Response(200, json=updated)
+                if auth_header == "Bearer supa-token-second-2001":
+                    return httpx.Response(200, json=supa_second_user)
+                if auth_header == "Bearer supa-token-hijack-9999":
+                    return httpx.Response(
+                        200,
+                        json={
+                            "id": "supa-uid-attacker-9999",
+                            "email": "googleuser@example.com",
+                            "email_confirmed_at": "2026-12-10T11:00:00Z",
+                            "app_metadata": {"provider": "email"},
+                        },
+                    )
+                return httpx.Response(401, json={"error": "invalid JWT"})
+
+            with patch.object(httpx.AsyncClient, "get", new=mock_httpx_get):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    # 2. Invalid token returns 401
+                    bad_tok = await client.post(
+                        "/api/v1/auth/supabase-exchange",
+                        json={"access_token": "token-invalid-expired-12345"},
+                    )
+                    assert bad_tok.status_code == 401
+
+                    # 3. Valid Google OAuth token creates ECHO account, stores supabase_user_id, syncs avatar
+                    ex1 = await client.post(
+                        "/api/v1/auth/supabase-exchange",
+                        json={"access_token": "supa-token-google-1001"},
+                    )
+                    assert ex1.status_code == 200, ex1.text
+                    data1 = ex1.json()
+                    assert data1["access_token"]
+                    assert data1["user"]["email"] == "googleuser@example.com"
+                    assert data1["user"]["supabase_user_id"] == "supa-uid-google-1001"
+                    assert data1["user"]["profile"]["display_name"] == "Alex Rivera"
+                    assert (
+                        data1["user"]["profile"]["avatar_url"]
+                        == "https://lh3.googleusercontent.com/a/test-avatar-1"
+                    )
+                    echo_uid = data1["user"]["id"]
+                    hdr1 = {"Authorization": f"Bearer {data1['access_token']}"}
+
+                    # Create isolated user memory under Google Supabase user
+                    mem_create = await client.post(
+                        "/api/v1/memories",
+                        json={"category": "preference", "title": "Editor", "content": "Uses Neovim"},
+                        headers=hdr1,
+                    )
+                    assert mem_create.status_code == 201
+
+                    # 4. Refresh / second exchange maps to same ECHO user ID and updates Google photo
+                    ex2 = await client.post(
+                        "/api/v1/auth/supabase-exchange",
+                        json={"access_token": "supa-token-google-1002"},
+                    )
+                    assert ex2.status_code == 200
+                    assert ex2.json()["user"]["id"] == echo_uid
+                    assert (
+                        ex2.json()["user"]["profile"]["avatar_url"]
+                        == "https://lh3.googleusercontent.com/a/test-avatar-updated"
+                    )
+
+                    # 5. Second Supabase user stays isolated from first user's memory
+                    ex_second = await client.post(
+                        "/api/v1/auth/supabase-exchange",
+                        json={"access_token": "supa-token-second-2001"},
+                    )
+                    assert ex_second.status_code == 200
+                    hdr2 = {"Authorization": f"Bearer {ex_second.json()['access_token']}"}
+                    mem_second = await client.get("/api/v1/memories", headers=hdr2)
+                    assert mem_second.status_code == 200
+                    assert mem_second.json() == []
+
+                    # 6. Conflicting supabase_user_id for an already-linked email returns 409 Conflict
+                    conflict = await client.post(
+                        "/api/v1/auth/supabase-exchange",
+                        json={"access_token": "supa-token-hijack-9999"},
+                    )
+                    assert conflict.status_code == 409
+
+                    # 7. Existing unlinked ECHO account links cleanly by verified email & retains data
+                    legacy_tok = await _register_user(
+                        client, "legacy_linked@example.com", "legacy_linked_user"
+                    )
+                    legacy_hdr = {"Authorization": f"Bearer {legacy_tok}"}
+                    await client.post(
+                        "/api/v1/memories",
+                        json={"category": "project", "title": "Legacy", "content": "Retained note"},
+                        headers=legacy_hdr,
+                    )
+                    legacy_me = (await client.get("/api/v1/auth/me", headers=legacy_hdr)).json()
+
+                    supa_legacy_payload = {
+                        "id": "supa-uid-legacy-3003",
+                        "email": "legacy_linked@example.com",
+                        "email_confirmed_at": "2026-12-10T11:15:00Z",
+                        "app_metadata": {"provider": "google"},
+                        "user_metadata": {"full_name": "Legacy Linked"},
+                    }
+                    with patch(
+                        "app.api.v1.auth._verify_supabase_access_token",
+                        new=AsyncMock(return_value=supa_legacy_payload),
+                    ):
+                        linked = await client.post(
+                            "/api/v1/auth/supabase-exchange",
+                            json={"access_token": "token-legacy-link-12345"},
+                        )
+                    assert linked.status_code == 200
+                    assert linked.json()["user"]["id"] == legacy_me["id"]
+                    assert linked.json()["user"]["supabase_user_id"] == "supa-uid-legacy-3003"
+                    retained = await client.get(
+                        "/api/v1/memories",
+                        headers={"Authorization": f"Bearer {linked.json()['access_token']}"},
+                    )
+                    assert len(retained.json()) == 1
+                    assert retained.json()[0]["content"] == "Retained note"
+
+            async with AsyncSessionLocal() as db:
+                row = (
+                    await db.execute(
+                        sa_select(User).where(User.supabase_user_id == "supa-uid-google-1001")
+                    )
+                ).scalar_one_or_none()
+                assert row is not None
+                assert row.id == echo_uid
+    finally:
+        get_settings.cache_clear()
+
 
 
