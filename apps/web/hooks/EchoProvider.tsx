@@ -12,6 +12,7 @@ import {
   EchoUser,
   getSessionToken,
   setSessionToken,
+  syncSupabaseBackendSession,
   UserSettings,
 } from "@/services/api";
 
@@ -58,29 +59,6 @@ interface EchoContextValue {
 }
 
 const EchoContext = createContext<EchoContextValue | null>(null);
-
-let inFlightSupaToken: string | null = null;
-let inFlightExchangePromise: Promise<EchoUser> | null = null;
-
-async function dedupedSupabaseExchange(supaAccessToken: string): Promise<EchoUser> {
-  if (inFlightExchangePromise && inFlightSupaToken === supaAccessToken) {
-    return inFlightExchangePromise;
-  }
-  inFlightSupaToken = supaAccessToken;
-  inFlightExchangePromise = (async () => {
-    try {
-      const exchanged = await echoApi.supabaseExchange(supaAccessToken);
-      setSessionToken(exchanged.access_token);
-      return exchanged.user;
-    } finally {
-      if (inFlightSupaToken === supaAccessToken) {
-        inFlightSupaToken = null;
-        inFlightExchangePromise = null;
-      }
-    }
-  })();
-  return inFlightExchangePromise;
-}
 
 export function EchoProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<EchoUser | null>(null);
@@ -149,7 +127,7 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
 
           if (!resolvedUser) {
             try {
-              resolvedUser = await dedupedSupabaseExchange(session.access_token);
+              resolvedUser = await syncSupabaseBackendSession(session.access_token);
             } catch (err) {
               setSessionToken(null);
               setSessionError(
@@ -284,7 +262,7 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
       ) {
         void (async () => {
           try {
-            await dedupedSupabaseExchange(session.access_token);
+            await syncSupabaseBackendSession(session.access_token);
             await refreshAll();
           } catch (err) {
             setSessionError(
@@ -328,7 +306,7 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
             "Sign in succeeded, but no active session was created. Verify your email first."
           );
         }
-        await dedupedSupabaseExchange(data.session.access_token);
+        await syncSupabaseBackendSession(data.session.access_token);
         await refreshAll();
       } finally {
         authBusyRef.current = false;
@@ -404,7 +382,7 @@ export function EchoProvider({ children }: { children: React.ReactNode }) {
           throw new Error(error.message);
         }
         if (data.session?.access_token) {
-          await dedupedSupabaseExchange(data.session.access_token);
+          await syncSupabaseBackendSession(data.session.access_token);
           await refreshAll();
           return { requiresEmailConfirmation: false };
         }

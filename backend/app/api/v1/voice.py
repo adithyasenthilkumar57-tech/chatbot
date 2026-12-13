@@ -93,6 +93,14 @@ async def live_voice_ws(
 
     async with AsyncSessionLocal() as db:
         user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+        if user is None and payload.get("supabase_user_id"):
+            user = (
+                await db.execute(
+                    select(User).where(
+                        User.supabase_user_id == str(payload["supabase_user_id"]).strip()
+                    )
+                )
+            ).scalars().first()
         if user is None or not user.is_active:
             await websocket.close(code=4401)
             return

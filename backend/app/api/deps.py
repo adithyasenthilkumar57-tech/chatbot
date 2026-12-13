@@ -6,12 +6,178 @@ import jwt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.security import decode_access_token
 from app.database.session import get_db
 from app.models.user import User
+from app.services.supabase_auth import (
+    resolve_or_provision_supabase_user,
+    verify_supabase_access_token,
+)
 
 
 bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def _looks_like_jwt(token: str | None) -> bool:
+    return bool(token and token.count(".") == 2 and len(token) >= 16)
+
+
+async def _recover_from_supabase_token(
+    supa_token: str | None,
+    *,
+    expected_supabase_id: str | None,
+    client_ip: str | None,
+    db: AsyncSession,
+    raise_on_error: bool,
+) -> User | None:
+    settings = get_settings()
+    if (
+        not _looks_like_jwt(supa_token)
+        or not settings.active_supabase_url
+        or not settings.active_supabase_key
+    ):
+        return None
+
+    try:
+        supa_user = await verify_supabase_access_token(
+            supa_token.strip(),
+            settings.active_supabase_url,
+            settings.active_supabase_key,
+        )
+        verified_supa_id = str(supa_user["id"]).strip()
+        if expected_supabase_id and verified_supa_id != expected_supabase_id.strip():
+            if raise_on_error:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Session mismatch. Please sign in again.",
+                )
+            return None
+        user, _, _ = await resolve_or_provision_supabase_user(
+            db,
+            supa_user,
+            client_ip=client_ip,
+            record_login_audit=False,
+        )
+        return user
+    except HTTPException:
+        if raise_on_error:
+            raise
+        return None
+
+
+async def _resolve_request_user(
+    credentials: HTTPAuthorizationCredentials | None,
+    request: Request | None,
+    db: AsyncSession,
+    *,
+    raise_on_error: bool,
+) -> User | None:
+    token: str | None = credentials.credentials if credentials else None
+    credentials_provided = credentials is not None
+    if not token and request is not None:
+        token = request.cookies.get("echo_token")
+
+    supa_header_token: str | None = (
+        request.headers.get("x-supabase-access-token") if request is not None else None
+    )
+    supa_candidate = (supa_header_token or "").strip() or None
+    client_ip = request.client.host if request is not None and request.client else None
+
+    if not token and not supa_candidate:
+        if raise_on_error:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Authentication required.",
+            )
+        return None
+
+    if token:
+        try:
+            payload = decode_access_token(token)
+            user_id = payload.get("sub")
+            if not user_id:
+                raise ValueError("Missing subject")
+        except (jwt.PyJWTError, ValueError):
+            recovered = await _recover_from_supabase_token(
+                supa_candidate or (token if credentials_provided else None),
+                expected_supabase_id=None,
+                client_ip=client_ip,
+                db=db,
+                raise_on_error=raise_on_error,
+            )
+            if recovered is not None:
+                return recovered
+            if raise_on_error:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid or expired session token.",
+                )
+            return None
+
+        user = (
+            await db.execute(select(User).where(User.id == user_id))
+        ).scalar_one_or_none()
+        if user is not None:
+            if not user.is_active:
+                if raise_on_error:
+                    raise HTTPException(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="Account not found or inactive.",
+                    )
+                return None
+            return user
+
+        token_supa_id = payload.get("supabase_user_id")
+        if token_supa_id:
+            user_by_supa = (
+                await db.execute(
+                    select(User).where(User.supabase_user_id == str(token_supa_id).strip()).limit(1)
+                )
+            ).scalars().first()
+            if user_by_supa is not None:
+                if not user_by_supa.is_active:
+                    if raise_on_error:
+                        raise HTTPException(
+                            status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="Account not found or inactive.",
+                        )
+                    return None
+                return user_by_supa
+
+        recovered = await _recover_from_supabase_token(
+            supa_candidate,
+            expected_supabase_id=str(token_supa_id) if token_supa_id else None,
+            client_ip=client_ip,
+            db=db,
+            raise_on_error=raise_on_error,
+        )
+        if recovered is not None:
+            return recovered
+
+        if raise_on_error:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Account not found or inactive.",
+            )
+        return None
+
+    recovered = await _recover_from_supabase_token(
+        supa_candidate,
+        expected_supabase_id=None,
+        client_ip=client_ip,
+        db=db,
+        raise_on_error=raise_on_error,
+    )
+    if recovered is not None:
+        return recovered
+
+    if raise_on_error:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+        )
+    return None
 
 
 async def get_current_user(
@@ -19,33 +185,10 @@ async def get_current_user(
     request: Request = None,  # type: ignore[assignment]
     db: AsyncSession = Depends(get_db),
 ) -> User:
-    token: str | None = credentials.credentials if credentials else None
-    if not token and request is not None:
-        token = request.cookies.get("echo_token")
-
-    if not token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required.",
-        )
-
-    try:
-        payload = decode_access_token(token)
-        user_id = payload.get("sub")
-        if not user_id:
-            raise ValueError("Missing subject")
-    except (jwt.PyJWTError, ValueError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired session token.",
-        )
-
-    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
-    if user is None or not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Account not found or inactive.",
-        )
+    user = await _resolve_request_user(
+        credentials, request, db, raise_on_error=True
+    )
+    assert user is not None
     return user
 
 
@@ -54,23 +197,9 @@ async def get_optional_current_user(
     request: Request = None,  # type: ignore[assignment]
     db: AsyncSession = Depends(get_db),
 ) -> User | None:
-    token: str | None = credentials.credentials if credentials else None
-    if not token and request is not None:
-        token = request.cookies.get("echo_token")
-    if not token:
-        return None
-    try:
-        payload = decode_access_token(token)
-        user_id = payload.get("sub")
-        if not user_id:
-            return None
-    except (jwt.PyJWTError, ValueError):
-        return None
-
-    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
-    if user is None or not user.is_active:
-        return None
-    return user
+    return await _resolve_request_user(
+        credentials, request, db, raise_on_error=False
+    )
 
 
 async def ensure_owned_record(

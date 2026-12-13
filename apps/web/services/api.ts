@@ -4,6 +4,11 @@
  * All AI requests flow exclusively through the authenticated FastAPI backend.
  */
 
+import {
+  getActiveSupabaseAccessToken,
+  refreshActiveSupabaseAccessToken,
+} from "@/lib/supabase";
+
 export function getServerBackendUrl(): string {
   return (
     process.env.BACKEND_URL?.trim() ||
@@ -71,21 +76,120 @@ export interface ApiError extends Error {
   status?: number;
 }
 
-async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = getSessionToken();
-  const headers = new Headers(init.headers || {});
-  if (!(init.body instanceof FormData) && !headers.has("Content-Type")) {
+const SKIP_RECOVERY_PATHS = new Set([
+  "/auth/supabase-exchange",
+  "/auth/login",
+  "/auth/register",
+  "/auth/logout",
+  "/auth/local-workspace",
+]);
+
+let _inFlightSupaExchangeToken: string | null = null;
+let _inFlightSupaExchangePromise: Promise<EchoUser> | null = null;
+
+export async function syncSupabaseBackendSession(
+  supaAccessToken: string
+): Promise<EchoUser> {
+  const trimmed = supaAccessToken.trim();
+  if (_inFlightSupaExchangePromise && _inFlightSupaExchangeToken === trimmed) {
+    return _inFlightSupaExchangePromise;
+  }
+  _inFlightSupaExchangeToken = trimmed;
+  _inFlightSupaExchangePromise = (async () => {
+    try {
+      const exchanged = await apiFetch<{ access_token: string; user: EchoUser }>(
+        "/auth/supabase-exchange",
+        {
+          method: "POST",
+          body: JSON.stringify({ access_token: trimmed }),
+        },
+        { skipAuthRecovery: true }
+      );
+      setSessionToken(exchanged.access_token);
+      return exchanged.user;
+    } finally {
+      if (_inFlightSupaExchangeToken === trimmed) {
+        _inFlightSupaExchangeToken = null;
+        _inFlightSupaExchangePromise = null;
+      }
+    }
+  })();
+  return _inFlightSupaExchangePromise;
+}
+
+async function buildEchoAuthHeaders(
+  initHeaders?: HeadersInit,
+  body?: BodyInit | null,
+  explicitSupaToken?: string | null
+): Promise<Headers> {
+  const headers = new Headers(initHeaders || {});
+  if (!(body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
+  const token = getSessionToken();
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
+  const supaToken =
+    explicitSupaToken !== undefined
+      ? explicitSupaToken
+      : await getActiveSupabaseAccessToken();
+  if (supaToken) {
+    headers.set("X-Supabase-Access-Token", supaToken);
+  }
+  return headers;
+}
 
-  const res = await fetch(`${getApiBaseUrl()}/api/v1${path}`, {
+export async function fetchWithEchoAuth(
+  path: string,
+  init: RequestInit = {},
+  options: { skipAuthRecovery?: boolean } = {}
+): Promise<Response> {
+  const headers = await buildEchoAuthHeaders(init.headers, init.body);
+  const url = `${getApiBaseUrl()}/api/v1${path}`;
+  const res = await fetch(url, {
     ...init,
     headers,
     credentials: "include",
   });
+
+  const cleanPath = path.split("?")[0];
+  if (
+    res.status === 401 &&
+    !options.skipAuthRecovery &&
+    !SKIP_RECOVERY_PATHS.has(cleanPath) &&
+    !init.signal?.aborted
+  ) {
+    const supaToken =
+      (await getActiveSupabaseAccessToken()) ||
+      (await refreshActiveSupabaseAccessToken());
+    if (supaToken) {
+      try {
+        await syncSupabaseBackendSession(supaToken);
+        const retryHeaders = await buildEchoAuthHeaders(
+          init.headers,
+          init.body,
+          supaToken
+        );
+        return await fetch(url, {
+          ...init,
+          headers: retryHeaders,
+          credentials: "include",
+        });
+      } catch {
+        // Fall through to return the original 401 response if recovery fails.
+      }
+    }
+  }
+  return res;
+}
+
+async function apiFetch<T>(
+  path: string,
+  init: RequestInit = {},
+  options: { skipAuthRecovery?: boolean } = {}
+): Promise<T> {
+  const res = await fetchWithEchoAuth(path, init, options);
 
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
@@ -552,10 +656,14 @@ export const echoApi = {
     }),
 
   supabaseExchange: (access_token: string) =>
-    apiFetch<{ access_token: string; user: EchoUser }>("/auth/supabase-exchange", {
-      method: "POST",
-      body: JSON.stringify({ access_token }),
-    }),
+    apiFetch<{ access_token: string; user: EchoUser }>(
+      "/auth/supabase-exchange",
+      {
+        method: "POST",
+        body: JSON.stringify({ access_token }),
+      },
+      { skipAuthRecovery: true }
+    ),
 
   logout: () => apiFetch("/auth/logout", { method: "POST" }),
   session: () =>
@@ -694,16 +802,10 @@ export const echoApi = {
     handlers: StreamEventHandlers,
     signal?: AbortSignal
   ) => {
-    const token = getSessionToken();
-    const res = await fetch(
-      `${getApiBaseUrl()}/api/v1/conversations/${conversationId}/stream`,
+    const res = await fetchWithEchoAuth(
+      `/conversations/${conversationId}/stream`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        credentials: "include",
         body: JSON.stringify(payload),
         signal,
       }
@@ -717,16 +819,10 @@ export const echoApi = {
     handlers: StreamEventHandlers,
     signal?: AbortSignal
   ) => {
-    const token = getSessionToken();
-    const res = await fetch(
-      `${getApiBaseUrl()}/api/v1/conversations/${conversationId}/regenerate`,
+    const res = await fetchWithEchoAuth(
+      `/conversations/${conversationId}/regenerate`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        credentials: "include",
         body: JSON.stringify(payload),
         signal,
       }
@@ -746,16 +842,10 @@ export const echoApi = {
     handlers: StreamEventHandlers,
     signal?: AbortSignal
   ) => {
-    const token = getSessionToken();
-    const res = await fetch(
-      `${getApiBaseUrl()}/api/v1/conversations/${conversationId}/messages/${messageId}/edit`,
+    const res = await fetchWithEchoAuth(
+      `/conversations/${conversationId}/messages/${messageId}/edit`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        credentials: "include",
         body: JSON.stringify(payload),
         signal,
       }

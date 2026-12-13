@@ -9,7 +9,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { echoApi, getApiBaseUrl, getSessionToken } from "@/services/api";
+import { echoApi, fetchWithEchoAuth } from "@/services/api";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui/primitives";
 
 type SourceItem = Awaited<ReturnType<typeof echoApi.listKnowledgeSources>>["sources"][number];
@@ -132,11 +132,7 @@ export default function KnowledgeBasePage() {
   const handleDownloadJsonl = async () => {
     setNotice(null);
     try {
-      const token = getSessionToken();
-      const res = await fetch(`${getApiBaseUrl()}/api/v1/knowledge/export-finetuning`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        credentials: "include",
-      });
+      const res = await fetchWithEchoAuth("/knowledge/export-finetuning");
       if (!res.ok) {
         setNotice(`Could not export JSONL (${res.status}).`);
         return;

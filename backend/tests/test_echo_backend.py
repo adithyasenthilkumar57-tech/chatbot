@@ -1353,5 +1353,176 @@ def test_vercel_backend_manifest_declares_fastapi_and_deps():
     assert req_pkgs == all_pyproject_pkgs
 
 
+@pytest.mark.asyncio
+async def test_supabase_deps_recovery_chat_computer_and_security():
+    import asyncio as aio
+    import httpx
+    from sqlalchemy import select as sa_select
+    from app.core.security import create_access_token
+    from app.models.user import User
+    from app.services.supabase_auth import deterministic_supabase_echo_id
+
+    env_patch = {
+        "SUPABASE_URL": "https://example.supabase.co",
+        "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test_key_only",
+    }
+    supa_uid = "supa-uid-prod-recovery-7001"
+    supa_email = "prod.oauth@example.com"
+    supa_payload = {
+        "id": supa_uid,
+        "email": supa_email,
+        "email_confirmed_at": "2026-12-13T10:00:00Z",
+        "app_metadata": {"provider": "google"},
+        "user_metadata": {
+            "full_name": "Production OAuth User",
+            "avatar_url": "https://lh3.googleusercontent.com/a/prod-avatar",
+            "email_verified": True,
+        },
+    }
+    supa_jwt_good = "hdr.payload_valid_supa_7001.sig"
+    supa_jwt_other = "hdr.payload_other_supa_8002.sig"
+    supa_other_payload = {
+        "id": "supa-uid-other-8002",
+        "email": "other.oauth@example.com",
+        "email_confirmed_at": "2026-12-13T10:01:00Z",
+        "app_metadata": {"provider": "google"},
+        "user_metadata": {"full_name": "Other Operator"},
+    }
+
+    orig_httpx_get = httpx.AsyncClient.get
+
+    async def mock_httpx_get(self, url, headers=None, **kwargs):
+        if str(url) != "https://example.supabase.co/auth/v1/user":
+            return await orig_httpx_get(self, url, headers=headers, **kwargs)
+        auth_hdr = (headers or {}).get("Authorization", "")
+        if auth_hdr == f"Bearer {supa_jwt_good}":
+            return httpx.Response(200, json=supa_payload)
+        if auth_hdr == f"Bearer {supa_jwt_other}":
+            return httpx.Response(200, json=supa_other_payload)
+        return httpx.Response(401, json={"error": "invalid JWT"})
+
+    try:
+        with patch.dict(os.environ, env_patch):
+            get_settings.cache_clear()
+            with patch.object(httpx.AsyncClient, "get", new=mock_httpx_get):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    # 1. Missing user with stale ECHO JWT AND NO valid Supabase token still fails with 401
+                    stale_echo_tok = create_access_token(
+                        "nonexistent-cold-container-uuid",
+                        {"username": "stale_user", "supabase_user_id": supa_uid},
+                    )
+                    missing_no_supa = await client.get(
+                        "/api/v1/system/telemetry",
+                        headers={"Authorization": f"Bearer {stale_echo_tok}"},
+                    )
+                    assert missing_no_supa.status_code == 401
+                    assert "Account not found or inactive" in missing_no_supa.json()["detail"]
+
+                    # 2. Mismatched X-Supabase-Access-Token vs ECHO JWT supabase_user_id is rejected cleanly (401)
+                    mismatch_res = await client.get(
+                        "/api/v1/system/telemetry",
+                        headers={
+                            "Authorization": f"Bearer {stale_echo_tok}",
+                            "X-Supabase-Access-Token": supa_jwt_other,
+                        },
+                    )
+                    assert mismatch_res.status_code == 401
+
+                    # 3. Concurrent Chat + Computer Control + Memory calls with stale ECHO JWT + valid Supabase token
+                    # recover/provision ONE deterministic active account cleanly without duplicates or 401s!
+                    recovery_headers = {
+                        "Authorization": f"Bearer {stale_echo_tok}",
+                        "X-Supabase-Access-Token": supa_jwt_good,
+                    }
+                    tel_res, win_res, run_res, conv_res, mem_res, me_res = await aio.gather(
+                        client.get("/api/v1/system/telemetry", headers=recovery_headers),
+                        client.get("/api/v1/system/windows", headers=recovery_headers),
+                        client.get("/api/v1/agent/runs", headers=recovery_headers),
+                        client.post(
+                            "/api/v1/conversations",
+                            json={"title": "Recovered Chat", "surface": "workspace"},
+                            headers=recovery_headers,
+                        ),
+                        client.post(
+                            "/api/v1/memories",
+                            json={"category": "preference", "title": "Auth", "content": "Recovered cleanly"},
+                            headers=recovery_headers,
+                        ),
+                        client.get("/api/v1/auth/me", headers=recovery_headers),
+                    )
+                    for resp in (tel_res, win_res, run_res, conv_res, mem_res, me_res):
+                        assert resp.status_code in (200, 201), resp.text
+
+                    expected_id = deterministic_supabase_echo_id(supa_uid)
+                    assert me_res.json()["id"] == expected_id
+                    assert me_res.json()["supabase_user_id"] == supa_uid
+
+                    # 4. Direct Supabase Bearer JWT works seamlessly across Chat stream & /auth/session refresh
+                    direct_hdr = {"Authorization": f"Bearer {supa_jwt_good}"}
+                    sess = await client.get("/api/v1/auth/session", headers=direct_hdr)
+                    assert sess.status_code == 200
+                    assert sess.json()["authenticated"] is True
+                    assert sess.json()["user"]["id"] == expected_id
+
+                    await client.put(
+                        "/api/v1/settings/groq-key",
+                        json={"api_key": "gsk_" + "SupaStreamKey12345678", "validate_live": False},
+                        headers=direct_hdr,
+                    )
+
+                    async def _fake_stream(**_kwargs):
+                        yield {"type": "token", "text": "Chat reply for linked account."}
+
+                    with patch("app.ai.groq_client.GroqClientService.stream_chat", side_effect=_fake_stream):
+                        chat_stream = await client.post(
+                            f"/api/v1/conversations/{conv_res.json()['id']}/stream",
+                            json={"content": "Hello ECHO", "provider": "groq"},
+                            headers=direct_hdr,
+                        )
+                    assert chat_stream.status_code == 200
+                    assert "Chat reply for linked account." in chat_stream.text
+
+                    # 5. Isolation: other verified Supabase user cannot see first user's memory
+                    other_mem = await client.get(
+                        "/api/v1/memories",
+                        headers={"Authorization": f"Bearer {supa_jwt_other}"},
+                    )
+                    assert other_mem.status_code == 200
+                    assert other_mem.json() == []
+
+                    # 6. Only ONE ECHO user row was created for supa_uid
+                    async with AsyncSessionLocal() as db:
+                        rows = (
+                            await db.execute(sa_select(User).where(User.supabase_user_id == supa_uid))
+                        ).scalars().all()
+                        assert len(rows) == 1
+
+                        # 7. Deactivated account MUST STILL be rejected even with valid Supabase token!
+                        rows[0].is_active = False
+                        await db.commit()
+
+                    fresh_echo_tok = create_access_token(
+                        expected_id, {"username": rows[0].username, "supabase_user_id": supa_uid}
+                    )
+                    blocked_inactive = await client.get(
+                        "/api/v1/system/telemetry",
+                        headers={
+                            "Authorization": f"Bearer {fresh_echo_tok}",
+                            "X-Supabase-Access-Token": supa_jwt_good,
+                        },
+                    )
+                    assert blocked_inactive.status_code == 401
+                    assert "Account not found or inactive" in blocked_inactive.json()["detail"]
+
+                    blocked_direct = await client.get(
+                        "/api/v1/conversations",
+                        headers={"Authorization": f"Bearer {supa_jwt_good}"},
+                    )
+                    assert blocked_direct.status_code == 403
+    finally:
+        get_settings.cache_clear()
+
+
+
 
 

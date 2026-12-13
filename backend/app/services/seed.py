@@ -160,7 +160,9 @@ async def seed_builtin_characters(db: AsyncSession, *, commit: bool = True) -> l
     return characters
 
 
-async def bootstrap_user_defaults(db: AsyncSession, user: User, display_name: str) -> None:
+async def bootstrap_user_defaults(
+    db: AsyncSession, user: User, display_name: str, *, commit: bool = True
+) -> None:
     """Provision profile, settings, character preferences, least-privilege permissions, and integrations."""
     profile = (
         await db.execute(select(UserProfile).where(UserProfile.user_id == user.id))
@@ -247,4 +249,7 @@ async def bootstrap_user_defaults(db: AsyncSession, user: User, display_name: st
                 )
             )
 
-    await db.commit()
+    if commit:
+        await db.commit()
+    else:
+        await db.flush()
