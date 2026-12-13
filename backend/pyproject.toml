@@ -1,3 +1,42 @@
+[project]
+name = "echo-backend"
+version = "1.0.0"
+description = "ECHO Living AI Companion FastAPI Backend"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.34.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.7.0",
+    "email-validator>=2.2.0",
+    "google-genai>=2.24.0",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "alembic>=1.14.0",
+    "aiosqlite>=0.20.0",
+    "asyncpg>=0.30.0",
+    "pgvector>=0.3.6",
+    "argon2-cffi>=23.1.0",
+    "PyJWT>=2.10.0",
+    "cryptography>=44.0.0",
+    "python-multipart>=0.0.20",
+    "python-dotenv>=1.0.1",
+    "tenacity>=9.0.0",
+    "httpx>=0.28.0",
+    "websockets>=14.0",
+    "pillow>=11.0.0",
+    "mss>=10.0.0",
+    "redis>=5.2.0",
+    "psutil>=6.1.0",
+    "pypdf>=5.1.0",
+    "pywinauto>=0.6.8; sys_platform == 'win32'",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.25.0",
+]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"

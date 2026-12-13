@@ -1312,4 +1312,46 @@ async def test_supabase_exchange_account_linking_and_isolation():
         get_settings.cache_clear()
 
 
+def test_vercel_backend_manifest_declares_fastapi_and_deps():
+    import importlib.util
+    import json
+    import tomllib
+
+    repo_root = BACKEND_DIR.parent
+    vercel_cfg = json.loads((repo_root / "vercel.json").read_text(encoding="utf-8"))
+    backend_svc = vercel_cfg["services"]["backend"]
+    assert backend_svc["root"] == "backend"
+    assert backend_svc["framework"] == "fastapi"
+    assert backend_svc["entrypoint"] == "main:app"
+
+    # Entrypoint backend/main.py exports FastAPI `app` cleanly
+    spec = importlib.util.spec_from_file_location("backend_vercel_entrypoint", BACKEND_DIR / "main.py")
+    assert spec is not None and spec.loader is not None
+    backend_entrypoint = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(backend_entrypoint)
+
+    assert backend_entrypoint.app is app
+
+    # Vercel uses pyproject.toml over requirements.txt when pyproject.toml exists;
+    # ensure PEP 621 [project].dependencies includes FastAPI and stays in sync with requirements.txt.
+    pyproject = tomllib.loads((BACKEND_DIR / "pyproject.toml").read_text(encoding="utf-8"))
+    proj_deps = pyproject["project"]["dependencies"]
+    dev_deps = pyproject.get("dependency-groups", {}).get("dev", [])
+    declared_pkgs = {d.split(">=")[0].split("==")[0].split("[")[0].split(";")[0].strip().lower() for d in proj_deps}
+    assert {"fastapi", "uvicorn", "pydantic", "google-genai", "sqlalchemy", "asyncpg", "httpx"}.issubset(declared_pkgs)
+    assert pyproject["project"]["requires-python"]
+
+    req_lines = [
+        line.strip()
+        for line in (BACKEND_DIR / "requirements.txt").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    req_pkgs = {d.split(">=")[0].split("==")[0].split("[")[0].split(";")[0].strip().lower() for d in req_lines}
+    all_pyproject_pkgs = declared_pkgs | {
+        d.split(">=")[0].split("==")[0].split("[")[0].split(";")[0].strip().lower() for d in dev_deps
+    }
+    assert req_pkgs == all_pyproject_pkgs
+
+
+
 
