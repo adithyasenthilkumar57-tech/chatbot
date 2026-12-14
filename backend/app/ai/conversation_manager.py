@@ -15,12 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.client import GeminiClientService, resolve_user_gemini_key
 from app.ai.context_manager import assemble_user_context
 from app.ai.groq_client import (
-    RECOMMENDED_GROQ_MODELS,
     GroqClientService,
     GroqProviderError,
     resolve_user_groq_key,
 )
-from app.ai.models_registry import get_fallback_models, resolve_chat_model
+from app.ai.models_registry import (
+    resolve_chat_model,
+    validate_provider_model_id,
+)
 from app.ai.ollama_client import check_ollama_status, stream_ollama_chat
 from app.ai.prompt_manager import build_system_instruction
 from app.ai.provider_manager import classify_gemini_error, resolve_provider_chain
@@ -238,7 +240,7 @@ async def stream_conversation_reply(
         yield _sse_event("error", {"message": err_detail, "detail": err_detail})
         return
 
-    # 5. Execute Provider Failover Chain cleanly (Gemini -> Groq -> Ollama / Custom)
+    # 5. Execute strict manual provider & model routing (zero silent switching across providers or models)
     accumulated_text = ""
     proposed_tools: list[dict[str, Any]] = []
     tool_calls_found: list[Any] = []
@@ -247,6 +249,8 @@ async def stream_conversation_reply(
     total_tokens = 0
     active_provider = provider_queue[0]
     used_model = requested_model or ctx.get("preferred_model") or cfg.gemini_model
+    last_attempted_provider: str | None = None
+    last_attempted_model: str | None = None
     switched_from: str | None = None
     switch_reason: str | None = None
     provider_failures: list[dict[str, str]] = []
@@ -259,29 +263,37 @@ async def stream_conversation_reply(
         try:
             # ------------------ GOOGLE GEMINI PROVIDER ------------------
             if provider_name == "gemini":
-                key_info = await resolve_user_gemini_key(db, user.id)
-                if not key_info.api_key:
-                    provider_failures.append(
-                        {"provider": "gemini", "category": "missing_key", "message": "GEMINI_API_KEY is not configured."}
-                    )
-                    if effective_mode == "auto" and len(provider_queue) > 1:
-                        switched_from = switched_from or "gemini"
-                        switch_reason = "GEMINI_API_KEY not configured"
-                        continue
-                    raise RuntimeError("GEMINI_API_KEY is not configured in backend .env or Settings Vault.")
-
                 gemini_primary_model = resolve_chat_model(
                     requested_model if (not requested_provider or requested_provider == "gemini") else None,
                     ctx.get("preferred_model"),
+                    strict=True,
                 )
+                last_attempted_provider = "gemini"
+                last_attempted_model = gemini_primary_model
+                active_provider = "gemini"
+                used_model = gemini_primary_model
+
+                key_info = await resolve_user_gemini_key(db, user.id)
+                if not key_info.api_key:
+                    provider_failures.append(
+                        {
+                            "provider": "gemini",
+                            "category": "missing_key",
+                            "message": "Central backend GEMINI_API_KEY is not configured. Please contact an administrator.",
+                        }
+                    )
+                    raise RuntimeError(
+                        "Central backend GEMINI_API_KEY is not configured. Please contact an administrator."
+                    )
+
                 yield _sse_event(
                     "provider",
                     {
                         "provider": "gemini",
                         "model": gemini_primary_model,
-                        "mode": effective_mode,
-                        "switched_from": switched_from,
-                        "reason": switch_reason,
+                        "mode": "manual",
+                        "switched_from": None,
+                        "reason": None,
                     },
                 )
                 service = GeminiClientService(key_info.api_key)
@@ -291,48 +303,28 @@ async def stream_conversation_reply(
                     safety_settings=default_safety_settings(),
                     temperature=0.65,
                 )
-                candidate_models = get_fallback_models(gemini_primary_model)
-                last_api_error: Exception | None = None
-                for idx, cand_model in enumerate(candidate_models):
-                    try:
-                        yield _sse_event("state", {"animation_state": "SPEAKING"})
-                        async for chunk in service.stream_generate(
-                            model=cand_model, contents=gemini_contents, config=gem_config
-                        ):
-                            used_model = cand_model
-                            active_provider = "gemini"
-                            usage = getattr(chunk, "usage_metadata", None)
-                            if usage:
-                                input_tokens = int(getattr(usage, "prompt_token_count", 0) or input_tokens)
-                                output_tokens = int(getattr(usage, "candidates_token_count", 0) or output_tokens)
-                                total_tokens = int(getattr(usage, "total_token_count", 0) or total_tokens)
+                yield _sse_event("state", {"animation_state": "SPEAKING"})
+                async for chunk in service.stream_generate(
+                    model=gemini_primary_model, contents=gemini_contents, config=gem_config
+                ):
+                    used_model = gemini_primary_model
+                    active_provider = "gemini"
+                    usage = getattr(chunk, "usage_metadata", None)
+                    if usage:
+                        input_tokens = int(getattr(usage, "prompt_token_count", 0) or input_tokens)
+                        output_tokens = int(getattr(usage, "candidates_token_count", 0) or output_tokens)
+                        total_tokens = int(getattr(usage, "total_token_count", 0) or total_tokens)
 
-                            candidates = getattr(chunk, "candidates", None) or []
-                            if not candidates or not candidates[0].content or not candidates[0].content.parts:
-                                continue
-                            for part in candidates[0].content.parts:
-                                if getattr(part, "function_call", None):
-                                    tool_calls_found.append(part.function_call)
-                                elif getattr(part, "text", None):
-                                    clean_piece = redact_secrets(part.text)
-                                    accumulated_text += clean_piece
-                                    yield _sse_event("token", {"text": clean_piece})
-                        last_api_error = None
-                        break
-                    except APIError as api_err:
-                        last_api_error = api_err
-                        code = getattr(api_err, "code", None)
-                        if (
-                            not accumulated_text
-                            and not tool_calls_found
-                            and code in {404, 429, 500, 503}
-                            and idx < len(candidate_models) - 1
-                        ):
-                            continue
-                        raise
-
-                if last_api_error is not None:
-                    raise last_api_error
+                    candidates = getattr(chunk, "candidates", None) or []
+                    if not candidates or not candidates[0].content or not candidates[0].content.parts:
+                        continue
+                    for part in candidates[0].content.parts:
+                        if getattr(part, "function_call", None):
+                            tool_calls_found.append(part.function_call)
+                        elif getattr(part, "text", None):
+                            clean_piece = redact_secrets(part.text)
+                            accumulated_text += clean_piece
+                            yield _sse_event("token", {"text": clean_piece})
 
                 if tool_calls_found:
                     yield _sse_event("state", {"animation_state": "WORKING"})
@@ -388,65 +380,64 @@ async def stream_conversation_reply(
 
             # ------------------ GROQ CLOUD PROVIDER ------------------
             if provider_name == "groq":
+                chosen_groq = (
+                    (requested_model.strip() if (requested_model and (not requested_provider or requested_provider == "groq")) else None)
+                    or (ctx.get("preferred_groq_model") or "").strip()
+                    or cfg.groq_model
+                )
+                valid_groq, groq_val_err = validate_provider_model_id("groq", chosen_groq)
+                if not valid_groq:
+                    raise GroqProviderError(
+                        groq_val_err or f"Invalid Groq model: {chosen_groq}",
+                        category="model_unavailable",
+                        status_code=400,
+                    )
+                last_attempted_provider = "groq"
+                last_attempted_model = chosen_groq
+                active_provider = "groq"
+                used_model = chosen_groq
+
                 g_key = await resolve_user_groq_key(db, user.id)
                 if not g_key.api_key:
                     provider_failures.append(
-                        {"provider": "groq", "category": "missing_key", "message": "GROQ_API_KEY is not configured."}
+                        {
+                            "provider": "groq",
+                            "category": "missing_key",
+                            "message": "Central backend GROQ_API_KEY is not configured. Please contact an administrator.",
+                        }
                     )
-                    if effective_mode == "auto":
-                        switched_from = switched_from or "groq"
-                        switch_reason = "GROQ_API_KEY not configured"
-                        continue
-                    raise RuntimeError("GROQ_API_KEY is not configured in backend .env or Settings Vault.")
+                    raise RuntimeError(
+                        "Central backend GROQ_API_KEY is not configured. Please contact an administrator."
+                    )
 
                 groq_svc = GroqClientService(g_key.api_key)
-                chosen_groq = (
-                    (requested_model if requested_provider == "groq" else None)
-                    or ctx.get("preferred_groq_model")
-                    or cfg.groq_model
+                yield _sse_event(
+                    "provider",
+                    {
+                        "provider": "groq",
+                        "model": chosen_groq,
+                        "mode": "manual",
+                        "switched_from": None,
+                        "reason": None,
+                    },
                 )
-                groq_candidates = [chosen_groq] + [
-                    m["id"] for m in RECOMMENDED_GROQ_MODELS if m["id"] != chosen_groq
-                ]
-                groq_err: GroqProviderError | None = None
-                for idx, g_model in enumerate(groq_candidates[:2]):
-                    try:
-                        yield _sse_event(
-                            "provider",
-                            {
-                                "provider": "groq",
-                                "model": g_model,
-                                "mode": effective_mode,
-                                "switched_from": switched_from,
-                                "reason": switch_reason,
-                            },
-                        )
-                        yield _sse_event("state", {"animation_state": "SPEAKING"})
-                        async for evt in groq_svc.stream_chat(
-                            model=g_model,
-                            system_instruction=system_instruction,
-                            messages=openai_messages,
-                            timeout_seconds=cfg.gemini_timeout_seconds,
-                        ):
-                            used_model = g_model
-                            active_provider = "groq"
-                            if evt["type"] == "usage":
-                                input_tokens = evt["input_tokens"]
-                                output_tokens = evt["output_tokens"]
-                                total_tokens = evt["total_tokens"]
-                            elif evt["type"] == "token":
-                                clean_piece = redact_secrets(evt["text"])
-                                accumulated_text += clean_piece
-                                yield _sse_event("token", {"text": clean_piece})
-                        groq_err = None
-                        break
-                    except GroqProviderError as g_exc:
-                        groq_err = g_exc
-                        if not accumulated_text and g_exc.category == "model_unavailable" and idx == 0:
-                            continue
-                        raise
-                if groq_err is not None:
-                    raise groq_err
+                yield _sse_event("state", {"animation_state": "SPEAKING"})
+                async for evt in groq_svc.stream_chat(
+                    model=chosen_groq,
+                    system_instruction=system_instruction,
+                    messages=openai_messages,
+                    timeout_seconds=cfg.gemini_timeout_seconds,
+                ):
+                    used_model = chosen_groq
+                    active_provider = "groq"
+                    if evt["type"] == "usage":
+                        input_tokens = evt["input_tokens"]
+                        output_tokens = evt["output_tokens"]
+                        total_tokens = evt["total_tokens"]
+                    elif evt["type"] == "token":
+                        clean_piece = redact_secrets(evt["text"])
+                        accumulated_text += clean_piece
+                        yield _sse_event("token", {"text": clean_piece})
                 succeeded = True
                 break
 
@@ -523,18 +514,19 @@ async def stream_conversation_reply(
             provider_failures.append(
                 {"provider": "groq", "category": g_err.category, "message": redact_secrets(str(g_err))}
             )
-            if not accumulated_text and effective_mode == "auto" and g_err.is_fallback_eligible:
-                switched_from = switched_from or "groq"
-                switch_reason = str(g_err)
-                continue
+            break
+        except ValueError as val_err:
+            provider_failures.append(
+                {
+                    "provider": provider_name,
+                    "category": "model_unavailable",
+                    "message": redact_secrets(str(val_err)),
+                }
+            )
             break
         except APIError as api_err:
             cat, msg = classify_gemini_error(api_err)
             provider_failures.append({"provider": "gemini", "category": cat, "message": redact_secrets(msg)})
-            if not accumulated_text and effective_mode == "auto" and cat in {"quota_exhausted", "transient", "model_unavailable", "auth_error"}:
-                switched_from = switched_from or "gemini"
-                switch_reason = msg
-                continue
             break
         except Exception as exc:
             raw_err = redact_secrets(str(exc)) or type(exc).__name__
@@ -545,13 +537,15 @@ async def stream_conversation_reply(
                 )
             else:
                 err_str = raw_err
-            provider_failures.append(
-                {"provider": provider_name, "category": "transient", "message": err_str}
+            cat = (
+                "missing_key"
+                if "is not configured" in err_str.lower()
+                else "transient"
             )
-            if not accumulated_text and effective_mode == "auto" and provider_name != provider_queue[-1]:
-                switched_from = switched_from or provider_name
-                switch_reason = err_str
-                continue
+            if not any(f.get("provider") == provider_name and f.get("category") == cat for f in provider_failures):
+                provider_failures.append(
+                    {"provider": provider_name, "category": cat, "message": err_str}
+                )
             break
 
     # 6. Persist final assistant reply OR honest multi-provider error diagnostic
@@ -625,36 +619,50 @@ async def stream_conversation_reply(
             )
             return
 
-        # All attempted providers failed — surface exact transparent details cleanly
+        # Selected provider/model failed — surface transparent error without silently switching
         latency_ms = int((time.perf_counter() - start_ts) * 1000)
-        summary_parts = [f"- **{f['provider'].upper()}**: {f['message']}" for f in provider_failures]
-        failure_summary = "\n".join(summary_parts) if summary_parts else "- No configured AI provider was able to respond."
+        summary_parts = [f"- **{f['provider'].upper()}**: {redact_secrets(f['message'])}" for f in provider_failures]
+        failure_summary = "\n".join(summary_parts) if summary_parts else "- The selected AI provider could not complete this request."
+        error_ai_model = (
+            f"{last_attempted_provider}:{last_attempted_model}"
+            if last_attempted_provider and last_attempted_model
+            else "unavailable"
+        )
         error_message = (
-            "All configured AI providers are currently unavailable:\n"
+            "The selected AI provider or model could not complete this request:\n"
             f"{failure_summary}\n\n"
-            "Configure `GEMINI_API_KEY` or `GROQ_API_KEY` in Settings / `.env`, or start local Ollama (`http://localhost:11434`)."
+            "Try selecting another model or switching manually between Groq and Google Gemini. "
+            "If credentials are missing or invalid, ask an administrator to verify `GROQ_API_KEY` or `GEMINI_API_KEY`."
         )
         await log_model_usage(
             db,
             user_id=user.id,
             conversation_id=conversation.id,
-            model_name=f"{active_provider}:{used_model}",
+            model_name=error_ai_model,
             feature="chat",
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             total_tokens=total_tokens,
             latency_ms=latency_ms,
             status="error",
-            error_code="ALL_PROVIDERS_UNAVAILABLE",
+            error_code=(
+                provider_failures[-1]["category"].upper()
+                if provider_failures
+                else "ALL_PROVIDERS_UNAVAILABLE"
+            ),
         )
         assistant_msg = Message(
             conversation_id=conversation.id,
             user_id=user.id,
             role="assistant",
             content=error_message,
-            model_used="unavailable",
+            model_used=error_ai_model,
             animation_state="ERROR",
-            metadata_json={"provider_failures": provider_failures},
+            metadata_json={
+                "provider": last_attempted_provider,
+                "model": last_attempted_model,
+                "provider_failures": provider_failures,
+            },
         )
         db.add(assistant_msg)
         await db.commit()
@@ -665,15 +673,18 @@ async def stream_conversation_reply(
             conversation_id=conversation.id,
             question=user_msg.content or user_text,
             answer=error_message,
-            ai_model="unavailable",
+            ai_model=error_ai_model,
             status_value="error",
         )
         yield _sse_event("state", {"animation_state": "ERROR"})
+        first_fail = provider_failures[-1]["message"] if provider_failures else failure_summary
         yield _sse_event(
             "error",
             {
-                "message": "AI providers unavailable. Inspect provider status or Settings.",
+                "message": redact_secrets(first_fail),
                 "detail": failure_summary,
+                "provider": last_attempted_provider,
+                "model": last_attempted_model,
                 "failures": provider_failures,
             },
         )

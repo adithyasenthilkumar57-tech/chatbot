@@ -293,6 +293,10 @@ export interface UserSettings {
   gemini_key_configured: boolean;
   gemini_key_hint?: string | null;
   gemini_key_source: string;
+  shared_ai_available?: boolean;
+  shared_gemini_configured?: boolean;
+  shared_groq_configured?: boolean;
+  ai_access_ready?: boolean;
   preferred_model?: string | null;
   ai_provider?: "gemini" | "groq" | "ollama" | "local_llm" | "custom_finetuned";
   provider_mode?: "auto" | "manual";
@@ -325,6 +329,7 @@ export interface EchoUser {
   username: string;
   supabase_user_id?: string | null;
   is_active: boolean;
+  is_admin?: boolean;
   created_at: string;
   profile?: UserProfile | null;
   settings?: UserSettings | null;
@@ -717,9 +722,41 @@ export const echoApi = {
       fallback_provider: string;
       auto_fallback_enabled: boolean;
       provider_priority: string[];
+      supported_providers?: string[];
+      shared_ai_available?: boolean;
+      shared_primary_provider?: string | null;
+      default_provider?: string;
+      shared_gemini_configured?: boolean;
+      shared_groq_configured?: boolean;
+      is_admin?: boolean;
+      admin_notice?: string | null;
       free_tier_notice: string;
       providers: Record<string, AiProviderStatus>;
     }>("/ai/providers"),
+  getAdminProviderOverview: () =>
+    apiFetch<{
+      shared_ai_available: boolean;
+      shared_gemini_configured: boolean;
+      shared_groq_configured: boolean;
+      default_gemini_model: string;
+      default_groq_model: string;
+      ai_provider_mode: string;
+      ai_primary_provider: string;
+      ai_fallback_provider: string;
+      ai_rate_limit_per_minute: number;
+      admin_emails_configured: number;
+    }>("/settings/admin/providers"),
+  adminTestConnection: (provider: "gemini" | "groq") =>
+    apiFetch<{
+      provider: string;
+      connected: boolean;
+      available_models_sample?: string[];
+      models?: string[];
+      error?: string;
+    }>("/settings/admin/test-connection", {
+      method: "POST",
+      body: JSON.stringify({ provider }),
+    }),
   testAiConnection: (provider: "gemini" | "groq" | "ollama" | "local_llm", base_url?: string) =>
     apiFetch<{
       provider: string;

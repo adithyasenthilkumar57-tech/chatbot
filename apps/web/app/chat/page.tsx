@@ -55,6 +55,7 @@ const WELCOME_SUGGESTIONS = [
 export default function ChatPage() {
   const {
     user,
+    settings,
     conversations,
     activeConversationId,
     setActiveConversationId,
@@ -75,8 +76,13 @@ export default function ChatPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [approvals, setApprovals] = useState<ActionApprovalItem[]>([]);
   const [providerCatalog, setProviderCatalog] = useState<Record<string, AiProviderStatus>>({});
-  const [selectedProvider, setSelectedProvider] = useState<string>("auto");
+  const [selectedProvider, setSelectedProvider] = useState<"groq" | "gemini">("groq");
   const [selectedModel, setSelectedModel] = useState<string>("");
+  const [savedModelByProvider, setSavedModelByProvider] = useState<{
+    groq: string;
+    gemini: string;
+  }>({ groq: "", gemini: "" });
+  const [savingPreference, setSavingPreference] = useState(false);
   const [webSearchEnabled, setWebSearchEnabled] = useState<boolean>(false);
   const [activeProviderBanner, setActiveProviderBanner] = useState<{
     provider: string;
@@ -94,6 +100,8 @@ export default function ChatPage() {
   const [attachedFiles, setAttachedFiles] = useState<Array<{ id: string; filename: string }>>([]);
   const [liveSources, setLiveSources] = useState<WebSource[]>([]);
   const [toolEvents, setToolEvents] = useState<Array<{ tool: string; status: string; detail?: string }>>([]);
+  const [adminNotice, setAdminNotice] = useState<string | null>(null);
+  const [sharedPrimaryProvider, setSharedPrimaryProvider] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -104,17 +112,72 @@ export default function ChatPage() {
   const activeConversation = conversations.find((c) => c.id === effectiveConvId) || null;
 
   const modelOptionsForProvider = useMemo(() => {
-    if (selectedProvider === "auto") {
-      return Object.values(providerCatalog).flatMap((p) =>
-        (p.models || []).map((m) => ({
-          id: m.id,
-          label: `${p.id.toUpperCase()} · ${m.label}`,
-        }))
-      );
-    }
     const spec = providerCatalog[selectedProvider];
-    return (spec?.models || []).map((m) => ({ id: m.id, label: m.label }));
+    return (spec?.models || []).map((m) => ({
+      id: m.id,
+      label: m.label === m.id ? m.id : `${m.label} (${m.id})`,
+    }));
   }, [providerCatalog, selectedProvider]);
+
+  const resolveValidModelForProvider = (
+    catalog: Record<string, AiProviderStatus>,
+    prov: "groq" | "gemini",
+    preferred?: string | null
+  ): string => {
+    const models = catalog[prov]?.models || [];
+    if (preferred && models.some((m) => m.id === preferred)) {
+      return preferred;
+    }
+    const specDefault = catalog[prov]?.selected_model;
+    if (specDefault && models.some((m) => m.id === specDefault)) {
+      return specDefault;
+    }
+    return models[0]?.id || (prov === "groq" ? "llama-3.3-70b-versatile" : "gemini-3.6-flash");
+  };
+
+  const persistProviderPreference = async (
+    nextProvider: "groq" | "gemini",
+    nextModel: string
+  ) => {
+    setSavingPreference(true);
+    try {
+      await echoApi.updateSettings({
+        ai_provider: nextProvider,
+        provider_mode: "manual",
+        ...(nextProvider === "groq"
+          ? { preferred_groq_model: nextModel }
+          : { preferred_model: nextModel }),
+      });
+      await refreshAll();
+    } catch {
+      // Non-blocking: keep immediate UI selection active even if preference sync hits a transient blip
+    } finally {
+      setSavingPreference(false);
+    }
+  };
+
+  const handleSelectProvider = (nextProvider: "groq" | "gemini") => {
+    if (streaming) return;
+    setError(null);
+    setActiveProviderBanner(null);
+    const preferredForNext =
+      savedModelByProvider[nextProvider] ||
+      (nextProvider === "groq" ? settings?.preferred_groq_model : settings?.preferred_model);
+    const nextModel = resolveValidModelForProvider(providerCatalog, nextProvider, preferredForNext);
+    setSelectedProvider(nextProvider);
+    setSelectedModel(nextModel);
+    setSavedModelByProvider((prev) => ({ ...prev, [nextProvider]: nextModel }));
+    void persistProviderPreference(nextProvider, nextModel);
+  };
+
+  const handleSelectModel = (nextModel: string) => {
+    if (streaming || !nextModel) return;
+    setError(null);
+    setActiveProviderBanner(null);
+    setSelectedModel(nextModel);
+    setSavedModelByProvider((prev) => ({ ...prev, [selectedProvider]: nextModel }));
+    void persistProviderPreference(selectedProvider, nextModel);
+  };
 
   const loadApprovals = async () => {
     const list = await echoApi.listApprovals().catch(() => []);
@@ -127,8 +190,19 @@ export default function ChatPage() {
     Promise.all([echoApi.listAiProviders(), echoApi.listApprovals()])
       .then(([provRes, appList]) => {
         if (!active) return;
-        setProviderCatalog(provRes.providers);
-        setSelectedProvider(provRes.provider_mode === "manual" ? provRes.primary_provider : "auto");
+        const catalog = provRes.providers || {};
+        setProviderCatalog(catalog);
+
+        const initialProvider: "groq" | "gemini" =
+          provRes.primary_provider === "gemini" ? "gemini" : "groq";
+
+        const groqModel = resolveValidModelForProvider(catalog, "groq", catalog.groq?.selected_model);
+        const geminiModel = resolveValidModelForProvider(catalog, "gemini", catalog.gemini?.selected_model);
+        setSavedModelByProvider({ groq: groqModel, gemini: geminiModel });
+        setSelectedProvider(initialProvider);
+        setSelectedModel(initialProvider === "groq" ? groqModel : geminiModel);
+        setAdminNotice(provRes.admin_notice || null);
+        setSharedPrimaryProvider(provRes.shared_primary_provider || null);
         setApprovals(appList.filter((a) => a.decision === "pending"));
       })
       .catch(() => {});
@@ -481,47 +555,81 @@ export default function ChatPage() {
 
             {activeProviderBanner ? (
               <Badge tone="accent" className="hidden sm:inline-flex">
-                {activeProviderBanner.switched_from
-                  ? `${activeProviderBanner.switched_from.toUpperCase()} -> ${activeProviderBanner.provider.toUpperCase()}`
-                  : activeProviderBanner.provider.toUpperCase()}
+                {activeProviderBanner.provider === "gemini" ? "GEMINI" : "GROQ"}
                 {" · "}
                 {activeProviderBanner.model}
               </Badge>
             ) : (
-              <Badge tone="default" className="hidden sm:inline-flex">
-                {selectedProvider === "auto" ? "Auto Router" : selectedProvider.toUpperCase()}
+              <Badge
+                tone={providerCatalog[selectedProvider]?.configured ? "success" : "warning"}
+                className="hidden sm:inline-flex"
+              >
+                {selectedProvider === "gemini" ? "Gemini" : "Groq"}
+                {selectedModel ? ` · ${selectedModel}` : ""}
               </Badge>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <select
-              value={selectedProvider}
-              onChange={(e) => {
-                setSelectedProvider(e.target.value);
-                setSelectedModel("");
-              }}
-              className="h-8 rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-2 text-xs text-[var(--echo-fg)] focus:outline-none focus:border-[var(--echo-accent)]"
-              title="Select AI Provider"
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <div
+              role="group"
+              aria-label="Select AI Provider"
+              className="inline-flex h-8 items-center rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] p-0.5"
             >
-              <option value="auto">Auto Mode</option>
-              <option value="gemini">Gemini</option>
-              <option value="groq">Groq</option>
-              <option value="ollama">Ollama</option>
-            </select>
+              {(["groq", "gemini"] as const).map((prov) => {
+                const isSelected = selectedProvider === prov;
+                const isReady = Boolean(providerCatalog[prov]?.configured);
+                return (
+                  <button
+                    key={prov}
+                    type="button"
+                    disabled={streaming}
+                    onClick={() => handleSelectProvider(prov)}
+                    className={`inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
+                      isSelected
+                        ? "bg-[var(--echo-accent)] text-[#031018]"
+                        : "text-[var(--echo-fg-muted)] hover:text-[var(--echo-fg)]"
+                    }`}
+                    title={
+                      isReady
+                        ? `${prov === "groq" ? "Groq Cloud" : "Google Gemini"} (Ready)`
+                        : `${prov === "groq" ? "Groq Cloud" : "Google Gemini"} (Not configured on server)`
+                    }
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        isSelected
+                          ? isReady
+                            ? "bg-emerald-950"
+                            : "bg-amber-950"
+                          : isReady
+                          ? "bg-emerald-400"
+                          : "bg-amber-400"
+                      }`}
+                    />
+                    <span>{prov === "groq" ? "Groq" : "Gemini"}</span>
+                  </button>
+                );
+              })}
+            </div>
 
             <select
+              aria-label="Select AI Model"
               value={selectedModel}
-              onChange={(e) => setSelectedModel(e.target.value)}
-              className="hidden sm:block h-8 max-w-[165px] rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-2 text-xs text-[var(--echo-fg)] focus:outline-none focus:border-[var(--echo-accent)]"
-              title="Select Model"
+              disabled={streaming || modelOptionsForProvider.length === 0}
+              onChange={(e) => handleSelectModel(e.target.value)}
+              className="h-8 max-w-[180px] sm:max-w-[230px] rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-2 text-xs text-[var(--echo-fg)] focus:outline-none focus:border-[var(--echo-accent)] disabled:opacity-50"
+              title={savingPreference ? "Saving preference..." : "Select AI Model"}
             >
-              <option value="">Default Model</option>
-              {modelOptionsForProvider.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
+              {modelOptionsForProvider.length === 0 ? (
+                <option value="">Loading models...</option>
+              ) : (
+                modelOptionsForProvider.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))
+              )}
             </select>
 
             <Button
@@ -569,6 +677,20 @@ export default function ChatPage() {
             </Button>
           </div>
         </div>
+
+        {/* Central Provider Unavailable Notice (Administrator Action Required) */}
+        {adminNotice && (
+          <div className="shrink-0 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-[var(--echo-fg)]">
+            <div className="mx-auto flex max-w-3xl items-center justify-between gap-2">
+              <span>{adminNotice}</span>
+              {user?.is_admin && (
+                <Link href="/settings" className="font-medium text-[var(--echo-accent)] hover:underline shrink-0">
+                  Admin Settings
+                </Link>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Pending Action Approvals Banner */}
         {approvals.length > 0 && (
@@ -793,16 +915,33 @@ export default function ChatPage() {
           </div>
         </div>
 
-        {/* Error Banner with Retry */}
+        {/* Error Banner with Retry & Quick Provider Switch */}
         {(error || screen.error || voice.errorMessage) && (
           <div className="shrink-0 px-4 pb-2 sm:px-6">
             <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--echo-danger)]/35 bg-[var(--echo-danger)]/10 px-3.5 py-2 text-xs text-[var(--echo-danger)]">
-              <span>{error || screen.error || voice.errorMessage}</span>
-              {lastPromptSent && !streaming && (
-                <Button size="sm" variant="secondary" onClick={() => void sendMessage(lastPromptSent)}>
-                  <RefreshCw className="h-3 w-3" /> Retry
-                </Button>
-              )}
+              <span className="flex-1 min-w-[200px]">{error || screen.error || voice.errorMessage}</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {error &&
+                  !streaming &&
+                  (() => {
+                    const alt = selectedProvider === "groq" ? "gemini" : "groq";
+                    if (!providerCatalog[alt]?.configured) return null;
+                    return (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => handleSelectProvider(alt)}
+                      >
+                        Switch to {alt === "groq" ? "Groq" : "Gemini"}
+                      </Button>
+                    );
+                  })()}
+                {lastPromptSent && !streaming && (
+                  <Button size="sm" variant="secondary" onClick={() => void sendMessage(lastPromptSent)}>
+                    <RefreshCw className="h-3 w-3" /> Retry
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -954,8 +1093,15 @@ export default function ChatPage() {
               </div>
               <div className="flex items-center justify-between rounded-md border border-[var(--echo-border)] bg-[var(--echo-bg)] px-3 py-2">
                 <span className="text-[var(--echo-fg-muted)]">AI Model</span>
-                <span className="font-mono text-[11px] truncate max-w-[130px]">
-                  {activeProviderBanner?.model || selectedModel || selectedProvider.toUpperCase()}
+                <span className="font-mono text-[11px] truncate max-w-[160px]">
+                  {activeProviderBanner
+                    ? `${activeProviderBanner.provider}: ${activeProviderBanner.model}`
+                    : `${selectedProvider}: ${
+                        selectedModel ||
+                        providerCatalog[selectedProvider]?.selected_model ||
+                        sharedPrimaryProvider ||
+                        selectedProvider
+                      }`}
                 </span>
               </div>
               <Link

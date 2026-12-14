@@ -76,11 +76,20 @@ class RateLimiter:
 rate_limiter = RateLimiter()
 
 
-async def enforce_rate_limit(request: Request, scope: str = "api", limit: int | None = None) -> None:
-    client_host = request.client.host if request.client else "unknown"
-    auth = request.headers.get("authorization", "")[:24]
-    auth_digest = hashlib.sha256(auth.encode("utf-8")).hexdigest()[:12] if auth else "anon"
-    key = f"{scope}:{client_host}:{auth_digest}"
+async def enforce_rate_limit(
+    request: Request,
+    scope: str = "api",
+    limit: int | None = None,
+    *,
+    user_id: str | None = None,
+) -> None:
+    if user_id:
+        key = f"{scope}:user:{user_id}"
+    else:
+        client_host = request.client.host if request.client else "unknown"
+        auth = request.headers.get("authorization", "") or request.cookies.get("echo_token", "")
+        auth_digest = hashlib.sha256(auth.encode("utf-8")).hexdigest()[:16] if auth else "anon"
+        key = f"{scope}:{client_host}:{auth_digest}"
     allowed, _ = rate_limiter.check(key, limit_per_minute=limit)
     if not allowed:
         raise HTTPException(

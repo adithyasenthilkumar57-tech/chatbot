@@ -192,6 +192,27 @@ async def get_current_user(
     return user
 
 
+def is_user_admin(user: User) -> bool:
+    """Return True when the user holds DB admin privilege or matches ECHO_ADMIN_EMAILS."""
+    if bool(getattr(user, "is_admin", False)):
+        return True
+    admin_emails = get_settings().admin_emails_set
+    if admin_emails and (user.email or "").strip().lower() in admin_emails:
+        return True
+    return False
+
+
+async def require_admin_user(
+    user: User = Depends(get_current_user),
+) -> User:
+    if not is_user_admin(user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator access required for server provider management.",
+        )
+    return user
+
+
 async def get_optional_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     request: Request = None,  # type: ignore[assignment]

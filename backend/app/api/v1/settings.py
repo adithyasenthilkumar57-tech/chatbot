@@ -12,7 +12,9 @@ from app.ai.modes import ECHO_MODES
 from app.ai.ollama_client import check_ollama_status
 from app.ai.provider_manager import get_ai_providers_status
 from app.ai.providers import check_openai_compatible_health
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, is_user_admin, require_admin_user
+from app.core.config import get_settings
+from app.core.logging import redact_secrets
 from app.core.security import encrypt_secret, mask_api_key
 from app.database.session import get_db
 from app.models.governance import Integration
@@ -54,7 +56,11 @@ async def update_profile(
 
 
 def serialize_user_settings(row: UserSettings, key_info, groq_info) -> UserSettingsOut:
-    priority = row.provider_priority_json if isinstance(row.provider_priority_json, list) else ["gemini", "groq", "ollama"]
+    cfg = get_settings()
+    shared_gemini = bool(cfg.active_gemini_api_key)
+    shared_groq = bool(cfg.active_groq_api_key)
+    shared_available = shared_gemini or shared_groq
+    priority = row.provider_priority_json if isinstance(row.provider_priority_json, list) else ["groq", "gemini"]
     return UserSettingsOut(
         theme=row.theme,
         companion_enabled=row.companion_enabled,
@@ -72,15 +78,19 @@ def serialize_user_settings(row: UserSettings, key_info, groq_info) -> UserSetti
         operation_mode=row.operation_mode,
         memory_paused=row.memory_paused,
         gemini_key_configured=bool(key_info.api_key),
-        gemini_key_hint=key_info.hint,
+        gemini_key_hint=key_info.hint if key_info.source == "user" else None,
         gemini_key_source=key_info.source,
+        shared_ai_available=shared_available,
+        shared_gemini_configured=shared_gemini,
+        shared_groq_configured=shared_groq,
+        ai_access_ready=bool(key_info.api_key or groq_info.api_key),
         preferred_model=row.preferred_model,
         ai_provider=row.ai_provider,
         provider_mode=row.provider_mode,
         fallback_provider=row.fallback_provider,
         provider_priority_json=priority,
         groq_key_configured=bool(groq_info.api_key),
-        groq_key_hint=groq_info.hint,
+        groq_key_hint=groq_info.hint if groq_info.source == "user" else None,
         groq_key_source=groq_info.source,
         preferred_groq_model=row.preferred_groq_model,
         ollama_base_url=row.ollama_base_url,
@@ -288,7 +298,7 @@ async def list_ai_providers(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await get_ai_providers_status(db, user.id)
+    return await get_ai_providers_status(db, user.id, is_admin=is_user_admin(user))
 
 
 @router.get("/ai/models")
@@ -296,7 +306,71 @@ async def list_all_ai_models(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await get_ai_providers_status(db, user.id)
+    return await get_ai_providers_status(db, user.id, is_admin=is_user_admin(user))
+
+
+@router.get("/settings/admin/providers")
+async def get_admin_provider_overview(
+    _admin: User = Depends(require_admin_user),
+):
+    """Administrator-only centralized AI provider status without revealing secret values."""
+    cfg = get_settings()
+    return {
+        "shared_ai_available": bool(cfg.active_gemini_api_key or cfg.active_groq_api_key),
+        "shared_gemini_configured": bool(cfg.active_gemini_api_key),
+        "shared_groq_configured": bool(cfg.active_groq_api_key),
+        "default_gemini_model": cfg.gemini_model,
+        "default_groq_model": cfg.groq_model,
+        "ai_provider_mode": cfg.ai_provider_mode,
+        "ai_primary_provider": cfg.ai_primary_provider,
+        "ai_fallback_provider": cfg.ai_fallback_provider,
+        "ai_rate_limit_per_minute": cfg.echo_ai_rate_limit_per_minute,
+        "admin_emails_configured": len(cfg.admin_emails_set),
+    }
+
+
+@router.post("/settings/admin/test-connection")
+async def admin_test_provider_connection(
+    payload: AiConnectionTestRequest,
+    _admin: User = Depends(require_admin_user),
+):
+    """Administrator live connectivity test for centralized backend AI providers."""
+    cfg = get_settings()
+    if payload.provider == "gemini":
+        key = payload.api_key.strip() if payload.api_key else cfg.active_gemini_api_key
+        if not key:
+            return {
+                "provider": "gemini",
+                "connected": False,
+                "error": "Central backend GEMINI_API_KEY is not configured.",
+            }
+        try:
+            res = await GeminiClientService(key).validate_connection()
+            return {"provider": "gemini", **res}
+        except Exception as exc:
+            return {
+                "provider": "gemini",
+                "connected": False,
+                "error": redact_secrets(f"{type(exc).__name__}: {exc}"),
+            }
+
+    if payload.provider == "groq":
+        key = payload.api_key.strip() if payload.api_key else cfg.active_groq_api_key
+        if not key:
+            return {
+                "provider": "groq",
+                "connected": False,
+                "error": "Central backend GROQ_API_KEY is not configured.",
+            }
+        res = await GroqClientService(key).validate_connection()
+        if isinstance(res, dict) and isinstance(res.get("error"), str):
+            res["error"] = redact_secrets(res["error"])
+        return {"provider": "groq", **res}
+
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Unsupported central provider for administrator probe.",
+    )
 
 
 @router.post("/ai/test-connection")
@@ -306,20 +380,46 @@ async def test_ai_provider_connection(
     db: AsyncSession = Depends(get_db),
 ):
     if payload.provider == "gemini":
-        key = payload.api_key.strip() if payload.api_key else (await resolve_user_gemini_key(db, user.id)).api_key
+        key_info = await resolve_user_gemini_key(db, user.id)
+        if not payload.api_key and key_info.source == "environment" and not is_user_admin(user):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Administrator access required to probe the central server provider.",
+            )
+        key = payload.api_key.strip() if payload.api_key else key_info.api_key
         if not key:
-            return {"provider": "gemini", "connected": False, "error": "GEMINI_API_KEY is not configured."}
+            return {
+                "provider": "gemini",
+                "connected": False,
+                "error": "Central backend GEMINI_API_KEY is not configured.",
+            }
         try:
             res = await GeminiClientService(key).validate_connection()
             return {"provider": "gemini", **res}
         except Exception as exc:
-            return {"provider": "gemini", "connected": False, "error": f"{type(exc).__name__}: {exc}"}
+            return {
+                "provider": "gemini",
+                "connected": False,
+                "error": redact_secrets(f"{type(exc).__name__}: {exc}"),
+            }
 
     if payload.provider == "groq":
-        key = payload.api_key.strip() if payload.api_key else (await resolve_user_groq_key(db, user.id)).api_key
+        groq_info = await resolve_user_groq_key(db, user.id)
+        if not payload.api_key and groq_info.source == "environment" and not is_user_admin(user):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Administrator access required to probe the central server provider.",
+            )
+        key = payload.api_key.strip() if payload.api_key else groq_info.api_key
         if not key:
-            return {"provider": "groq", "connected": False, "error": "GROQ_API_KEY is not configured."}
+            return {
+                "provider": "groq",
+                "connected": False,
+                "error": "Central backend GROQ_API_KEY is not configured.",
+            }
         res = await GroqClientService(key).validate_connection()
+        if isinstance(res, dict) and isinstance(res.get("error"), str):
+            res["error"] = redact_secrets(res["error"])
         return {"provider": "groq", **res}
 
     if payload.provider == "ollama":
@@ -353,7 +453,8 @@ async def list_models(user: User = Depends(get_current_user), db: AsyncSession =
     return {
         "gemini_key_configured": bool(key_info.api_key),
         "key_source": key_info.source,
-        "key_hint": key_info.hint,
+        "key_hint": key_info.hint if key_info.source == "user" else None,
+        "shared_ai_available": bool(get_settings().active_gemini_api_key or get_settings().active_groq_api_key),
         "configured_models": [
             {
                 "id": m.id,

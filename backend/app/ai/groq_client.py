@@ -1,6 +1,7 @@
 """Groq Cloud API Adapter using Groq's OpenAI-compatible API, encrypted key vault, live model discovery, and error classification."""
 
 from collections.abc import AsyncIterator
+import asyncio
 from dataclasses import dataclass
 import json
 from typing import Any
@@ -9,19 +10,34 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.core.logging import redact_secrets
 from app.core.security import decrypt_secret, mask_api_key
 from app.models.user import UserSettings
 
 GROQ_API_BASE = "https://api.groq.com/openai/v1"
 
-# Fallback metadata labels enriched dynamically from live GET /models when connected
+# Verified active Groq production chat models (also enriched live from GET /openai/v1/models)
 RECOMMENDED_GROQ_MODELS: list[dict[str, Any]] = [
     {
         "id": "llama-3.3-70b-versatile",
         "label": "Llama 3.3 70B Versatile",
         "tier": "flagship",
         "capabilities": ["text", "streaming", "code", "reasoning"],
-        "recommended_for": "General purpose flagship reasoning, explanations & coding",
+        "recommended_for": "Default ECHO production chat, coding & multi-turn reasoning",
+    },
+    {
+        "id": "openai/gpt-oss-120b",
+        "label": "GPT-OSS 120B",
+        "tier": "reasoning",
+        "capabilities": ["text", "streaming", "code", "reasoning"],
+        "recommended_for": "Flagship open-weight reasoning & complex problem solving",
+    },
+    {
+        "id": "openai/gpt-oss-20b",
+        "label": "GPT-OSS 20B",
+        "tier": "balanced",
+        "capabilities": ["text", "streaming", "code"],
+        "recommended_for": "Fast production reasoning & low-latency assistant turns",
     },
     {
         "id": "llama-3.1-8b-instant",
@@ -29,20 +45,6 @@ RECOMMENDED_GROQ_MODELS: list[dict[str, Any]] = [
         "tier": "fast",
         "capabilities": ["text", "streaming", "code"],
         "recommended_for": "Ultra-fast responses & lightweight daily tasks",
-    },
-    {
-        "id": "meta-llama/llama-4-scout-17b-16e-instruct",
-        "label": "Llama 4 Scout 17B",
-        "tier": "balanced",
-        "capabilities": ["text", "streaming", "code"],
-        "recommended_for": "Fast multi-turn conversations & structured output",
-    },
-    {
-        "id": "qwen/qwen3-32b",
-        "label": "Qwen 3 32B",
-        "tier": "reasoning",
-        "capabilities": ["text", "streaming", "code", "reasoning"],
-        "recommended_for": "Step-by-step math, debugging & coding depth",
     },
 ]
 
@@ -85,17 +87,18 @@ async def resolve_user_groq_key(db: AsyncSession, user_id: str) -> ResolvedGroqK
         return ResolvedGroqKey(
             api_key=env_key,
             source="environment",
-            hint=mask_api_key(env_key),
+            hint=None,
         )
 
     return ResolvedGroqKey(api_key=None, source="none", hint=None)
 
 
 def _classify_groq_http_error(status_code: int, body_text: str) -> GroqProviderError:
-    low = body_text.lower()
+    safe_body = redact_secrets(body_text or "")
+    low = safe_body.lower()
     if status_code in {401, 403}:
         return GroqProviderError(
-            "Groq API authentication failed. Please check or replace GROQ_API_KEY.",
+            "Central Groq API authentication failed. Please ask an administrator to verify the backend GROQ_API_KEY.",
             category="auth_error",
             status_code=status_code,
         )
@@ -118,7 +121,7 @@ def _classify_groq_http_error(status_code: int, body_text: str) -> GroqProviderE
             status_code=status_code,
         )
     return GroqProviderError(
-        f"Groq rejected the request (HTTP {status_code}): {body_text[:200]}",
+        f"Groq rejected the request (HTTP {status_code}): {safe_body[:200]}",
         category="invalid_request",
         status_code=status_code,
     )
@@ -140,9 +143,11 @@ class GroqClientService:
             data = resp.json().get("data", [])
 
         models: list[dict[str, Any]] = []
+        skip_tokens = ("whisper", "guard", "tts", "orpheus", "playai", "safeguard")
         for item in data:
             mid = str(item.get("id", "")).strip()
-            if not mid or "whisper" in mid.lower() or "guard" in mid.lower() or "tts" in mid.lower():
+            low = mid.lower()
+            if not mid or item.get("active") is False or any(tok in low for tok in skip_tokens):
                 continue
             models.append(
                 {
@@ -151,6 +156,7 @@ class GroqClientService:
                     "owned_by": item.get("owned_by", "Groq"),
                     "context_window": item.get("context_window"),
                     "active": item.get("active", True),
+                    "capabilities": ["text", "streaming"],
                 }
             )
         models.sort(key=lambda m: m["id"])
@@ -168,14 +174,14 @@ class GroqClientService:
             return {
                 "connected": False,
                 "error_category": exc.category,
-                "error": str(exc),
+                "error": redact_secrets(str(exc)),
                 "models": [],
             }
         except Exception as exc:
             return {
                 "connected": False,
                 "error_category": "transient",
-                "error": f"{type(exc).__name__}: {exc}",
+                "error": redact_secrets(f"{type(exc).__name__}: {exc}"),
                 "models": [],
             }
 
@@ -201,44 +207,91 @@ class GroqClientService:
             "messages": [{"role": "system", "content": system_instruction}] + messages,
         }
 
-        try:
-            async with httpx.AsyncClient(timeout=float(timeout_seconds)) as client:
-                async with client.stream(
-                    "POST", f"{GROQ_API_BASE}/chat/completions", json=payload, headers=headers
-                ) as resp:
-                    if resp.status_code >= 400:
-                        raw_err = (await resp.aread()).decode("utf-8", errors="replace")
-                        raise _classify_groq_http_error(resp.status_code, raw_err)
+        last_err: GroqProviderError | None = None
+        for attempt in range(2):
+            emitted_any = False
+            try:
+                async with httpx.AsyncClient(timeout=float(timeout_seconds)) as client:
+                    async with client.stream(
+                        "POST", f"{GROQ_API_BASE}/chat/completions", json=payload, headers=headers
+                    ) as resp:
+                        if resp.status_code >= 400:
+                            raw_err = (await resp.aread()).decode("utf-8", errors="replace")
+                            raise _classify_groq_http_error(resp.status_code, raw_err)
 
-                    async for line in resp.aiter_lines():
-                        if not line or not line.startswith("data:"):
-                            continue
-                        chunk_str = line[5:].strip()
-                        if chunk_str == "[DONE]":
-                            break
-                        try:
-                            chunk = json.loads(chunk_str)
-                        except json.JSONDecodeError:
-                            continue
+                        async for line in resp.aiter_lines():
+                            if not line or not line.startswith("data:"):
+                                continue
+                            chunk_str = line[5:].strip()
+                            if chunk_str == "[DONE]":
+                                break
+                            try:
+                                chunk = json.loads(chunk_str)
+                            except json.JSONDecodeError:
+                                continue
 
-                        usage = chunk.get("usage") or (chunk.get("x_groq") or {}).get("usage")
-                        if usage:
-                            yield {
-                                "type": "usage",
-                                "input_tokens": int(usage.get("prompt_tokens", 0) or 0),
-                                "output_tokens": int(usage.get("completion_tokens", 0) or 0),
-                                "total_tokens": int(usage.get("total_tokens", 0) or 0),
-                            }
+                            usage = chunk.get("usage") or (chunk.get("x_groq") or {}).get("usage")
+                            if usage:
+                                yield {
+                                    "type": "usage",
+                                    "input_tokens": int(usage.get("prompt_tokens", 0) or 0),
+                                    "output_tokens": int(usage.get("completion_tokens", 0) or 0),
+                                    "total_tokens": int(usage.get("total_tokens", 0) or 0),
+                                }
 
-                        choices = chunk.get("choices") or []
-                        if choices:
-                            delta = (choices[0].get("delta") or {}).get("content")
-                            if delta:
-                                yield {"type": "token", "text": str(delta)}
-        except GroqProviderError:
-            raise
-        except (httpx.TimeoutException, httpx.ConnectError) as exc:
-            raise GroqProviderError(
-                f"Network error contacting Groq API: {type(exc).__name__}",
-                category="transient",
-            ) from exc
+                            choices = chunk.get("choices") or []
+                            if choices:
+                                delta = (choices[0].get("delta") or {}).get("content")
+                                if delta:
+                                    emitted_any = True
+                                    yield {"type": "token", "text": str(delta)}
+                return
+            except GroqProviderError as exc:
+                last_err = exc
+                if not emitted_any and attempt == 0 and exc.category == "transient":
+                    await asyncio.sleep(0.4)
+                    continue
+                raise
+            except (httpx.TimeoutException, httpx.ConnectError) as exc:
+                last_err = GroqProviderError(
+                    f"Network error contacting Groq API: {type(exc).__name__}",
+                    category="transient",
+                )
+                if not emitted_any and attempt == 0:
+                    await asyncio.sleep(0.4)
+                    continue
+                raise last_err from exc
+        if last_err is not None:
+            raise last_err
+
+
+def merge_groq_catalog(live_models: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Combine verified recommended Groq models with live models from Groq /models."""
+    by_id: dict[str, dict[str, Any]] = {}
+    ordered: list[dict[str, Any]] = []
+    for rec in RECOMMENDED_GROQ_MODELS:
+        entry = {**rec}
+        by_id[rec["id"]] = entry
+        ordered.append(entry)
+
+    for live in live_models or []:
+        mid = str(live.get("id", "")).strip()
+        if not mid:
+            continue
+        if mid in by_id:
+            if live.get("context_window"):
+                by_id[mid]["context_window"] = live["context_window"]
+            by_id[mid]["verified_live"] = True
+        else:
+            extra = {
+                "id": mid,
+                "label": live.get("label") or mid,
+                "tier": "live",
+                "capabilities": live.get("capabilities") or ["text", "streaming"],
+                "recommended_for": f"Live Groq model ({live.get('owned_by', 'Groq')})",
+                "context_window": live.get("context_window"),
+                "verified_live": True,
+            }
+            by_id[mid] = extra
+            ordered.append(extra)
+    return ordered

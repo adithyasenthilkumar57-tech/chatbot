@@ -27,7 +27,7 @@ async def run_live_voice_session(
             {
                 "type": "status",
                 "status": "fallback_required",
-                "reason": "GEMINI_API_KEY is not configured. Switching to standard speech pipeline.",
+                "reason": "Central backend GEMINI_API_KEY is not configured. Switching to standard speech pipeline.",
             }
         )
         await websocket.close(code=1000)

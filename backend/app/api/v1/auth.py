@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.client import resolve_user_gemini_key
 from app.ai.groq_client import resolve_user_groq_key
-from app.api.deps import get_current_user, get_optional_current_user
+from app.api.deps import get_current_user, get_optional_current_user, is_user_admin
 from app.api.v1.settings import serialize_user_settings
 from app.core.config import IS_VERCEL, get_settings
 from app.core.rate_limit import enforce_rate_limit
@@ -93,6 +93,7 @@ async def _build_user_out(db: AsyncSession, user: User) -> UserOut:
         username=user.username,
         supabase_user_id=user.supabase_user_id,
         is_active=user.is_active,
+        is_admin=is_user_admin(user),
         created_at=user.created_at,
         profile=UserProfileOut.model_validate(profile) if profile else None,
         settings=settings_out,

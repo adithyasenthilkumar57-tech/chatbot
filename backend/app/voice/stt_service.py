@@ -22,7 +22,7 @@ async def transcribe_audio_bytes(
         return {
             "mode": "unavailable",
             "text": "",
-            "error": "GEMINI_API_KEY is not configured; browser Web Speech API can be used locally.",
+            "error": "Central backend GEMINI_API_KEY is not configured; browser Web Speech API can be used locally.",
         }
 
     settings = get_settings()

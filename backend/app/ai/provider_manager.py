@@ -7,10 +7,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.client import GeminiClientService, resolve_user_gemini_key
-from app.ai.groq_client import GroqClientService, RECOMMENDED_GROQ_MODELS, resolve_user_groq_key
+from app.ai.groq_client import GroqClientService, merge_groq_catalog, resolve_user_groq_key
 from app.ai.models_registry import get_supported_models
-from app.ai.ollama_client import check_ollama_status
 from app.core.config import get_settings
+from app.core.logging import redact_secrets
 from app.models.user import UserSettings
 
 
@@ -25,7 +25,10 @@ def classify_gemini_error(exc: Exception) -> tuple[str, str]:
     if isinstance(exc, APIError):
         code = getattr(exc, "code", None)
         if code in {401, 403}:
-            return "auth_error", "Gemini API authentication failed. Verify GEMINI_API_KEY."
+            return (
+                "auth_error",
+                "Central Gemini API authentication failed. Please ask an administrator to verify the backend GEMINI_API_KEY.",
+            )
         if code == 429:
             return "quota_exhausted", "Gemini free-tier rate limit or quota exceeded (HTTP 429)."
         if code == 404:
@@ -44,35 +47,26 @@ def resolve_provider_chain(
     requested_provider: str | None = None,
 ) -> tuple[str, list[str]]:
     """
-    Determine effective provider mode ('auto' | 'manual') and ordered provider priority list.
-    Note: Only tries free hosted providers (Gemini, Groq) and free local providers (Ollama / local_llm).
+    Resolve the user's strict manual AI provider selection without automatic cross-provider switching.
+    Supports Groq and Google Gemini (plus internal local_llm adapter when explicitly selected).
     """
     app_cfg = get_settings()
 
-    if requested_provider and requested_provider in {"gemini", "groq", "ollama", "local_llm", "custom_finetuned"}:
+    if requested_provider and requested_provider in {"groq", "gemini", "local_llm", "custom_finetuned"}:
         return "manual", [requested_provider]
 
-    mode = (settings_row.provider_mode if settings_row else app_cfg.ai_provider_mode) or "auto"
-    primary = (settings_row.ai_provider if settings_row else app_cfg.ai_primary_provider) or "gemini"
-    fallback = (settings_row.fallback_provider if settings_row else app_cfg.ai_fallback_provider) or "groq"
-    auto_fb = settings_row.auto_fallback_enabled if settings_row is not None else True
-
-    if mode == "manual" or not auto_fb or requested_provider == "manual":
-        return "manual", [primary]
-
-    configured_priority = (
-        list(settings_row.provider_priority_json or [])
-        if settings_row and isinstance(settings_row.provider_priority_json, list)
-        else [primary, fallback, "ollama"]
-    )
-    ordered: list[str] = []
-    for cand in [primary, fallback, *configured_priority, "gemini", "groq", "ollama"]:
-        if cand and cand != "none" and cand not in ordered:
-            ordered.append(cand)
-    return "auto", ordered
+    primary = (settings_row.ai_provider if settings_row else app_cfg.ai_primary_provider) or "groq"
+    if primary not in {"groq", "gemini", "local_llm", "custom_finetuned"}:
+        primary = "groq"
+    return "manual", [primary]
 
 
-async def get_ai_providers_status(db: AsyncSession, user_id: str) -> dict[str, Any]:
+async def get_ai_providers_status(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    is_admin: bool = False,
+) -> dict[str, Any]:
     """Return full, secret-safe health/configuration matrix for Gemini, Groq, Ollama, and Custom LLM."""
     cfg = get_settings()
     settings_row = (
@@ -81,15 +75,37 @@ async def get_ai_providers_status(db: AsyncSession, user_id: str) -> dict[str, A
 
     gemini_key = await resolve_user_gemini_key(db, user_id)
     groq_key = await resolve_user_groq_key(db, user_id)
-    ollama_url = (settings_row.ollama_base_url if settings_row else cfg.ollama_base_url) or "http://localhost:11434"
-    ollama_status = await check_ollama_status(ollama_url)
+    shared_gemini = bool(cfg.active_gemini_api_key)
+    shared_groq = bool(cfg.active_groq_api_key)
+    shared_available = shared_gemini or shared_groq
 
     mode, priority = resolve_provider_chain(settings_row)
-    gemini_models = [
+    curated_gemini_models = [
         {"id": m.id, "label": m.label, "tier": m.tier, "capabilities": list(m.capabilities), "recommended_for": m.recommended_for}
         for m in get_supported_models()
         if "text" in m.capabilities
     ]
+    gemini_models = list(curated_gemini_models)
+    gemini_test: dict[str, Any] = {"connected": False, "error": "GEMINI_API_KEY not configured"}
+    if gemini_key.api_key:
+        try:
+            live_gem = await GeminiClientService(gemini_key.api_key).list_live_chat_models()
+            gemini_test = {"connected": True, "model_count": len(live_gem)}
+            if live_gem:
+                curated_by_id = {m["id"]: m for m in curated_gemini_models}
+                merged_gem: list[dict[str, Any]] = []
+                seen_gem: set[str] = set()
+                for m in live_gem:
+                    mid = m["id"]
+                    seen_gem.add(mid)
+                    base = curated_by_id.get(mid)
+                    merged_gem.append({**(base or m), "verified_live": True})
+                for m in curated_gemini_models:
+                    if m["id"] not in seen_gem:
+                        merged_gem.append(m)
+                gemini_models = merged_gem
+        except Exception as exc:
+            gemini_test = {"connected": False, "error": redact_secrets(str(exc)) or type(exc).__name__}
 
     groq_live_models: list[dict[str, Any]] = []
     groq_test: dict[str, Any] = {"connected": False, "error": "GROQ_API_KEY not configured"}
@@ -99,48 +115,52 @@ async def get_ai_providers_status(db: AsyncSession, user_id: str) -> dict[str, A
             groq_live_models = live
             groq_test = {"connected": True, "model_count": len(live)}
         except Exception as exc:
-            groq_test = {"connected": False, "error": str(exc)}
+            groq_test = {"connected": False, "error": redact_secrets(str(exc)) or type(exc).__name__}
+    groq_models = merge_groq_catalog(groq_live_models)
 
     return {
-        "provider_mode": mode,
-        "primary_provider": settings_row.ai_provider if settings_row else cfg.ai_primary_provider,
-        "fallback_provider": settings_row.fallback_provider if settings_row else cfg.ai_fallback_provider,
-        "auto_fallback_enabled": settings_row.auto_fallback_enabled if settings_row else True,
-        "provider_priority": priority,
+        "provider_mode": "manual",
+        "primary_provider": priority[0],
+        "fallback_provider": "none",
+        "auto_fallback_enabled": False,
+        "provider_priority": ["groq", "gemini"],
+        "supported_providers": ["groq", "gemini"],
+        "shared_ai_available": shared_available,
+        "shared_primary_provider": "groq" if shared_groq else ("gemini" if shared_gemini else None),
+        "default_provider": priority[0],
+        "shared_gemini_configured": shared_gemini,
+        "shared_groq_configured": shared_groq,
+        "is_admin": is_admin,
+        "admin_notice": (
+            None
+            if (shared_available or bool(gemini_key.api_key) or bool(groq_key.api_key))
+            else "ECHO's central AI service is not configured yet. Ask an administrator to configure a valid backend GROQ_API_KEY and/or GEMINI_API_KEY."
+        ),
         "free_tier_notice": (
-            "Free API tiers are subject to provider rate limits and daily quotas. "
-            "ECHO never enables paid billing or auto-upgrades to paid usage."
+            "ECHO uses centralized backend keys for Groq and Google Gemini so every user can select their preferred provider and model directly without personal API keys."
         ),
         "providers": {
-            "gemini": {
-                "id": "gemini",
-                "label": "Google Gemini API",
-                "configured": bool(gemini_key.api_key),
-                "key_source": gemini_key.source,
-                "key_hint": gemini_key.hint,
-                "selected_model": (settings_row.preferred_model if settings_row else None) or cfg.gemini_model,
-                "models": gemini_models,
-            },
             "groq": {
                 "id": "groq",
                 "label": "Groq Cloud API",
                 "configured": bool(groq_key.api_key),
                 "key_source": groq_key.source,
-                "key_hint": groq_key.hint,
+                "key_hint": groq_key.hint if groq_key.source == "user" else None,
                 "selected_model": (settings_row.preferred_groq_model if settings_row else None) or cfg.groq_model,
                 "connected": groq_test.get("connected", False),
                 "last_error": groq_test.get("error") if not groq_test.get("connected") else None,
-                "models": groq_live_models if groq_live_models else RECOMMENDED_GROQ_MODELS,
+                "models": groq_models,
             },
-            "ollama": {
-                "id": "ollama",
-                "label": "Local Ollama (Offline / Free)",
-                "configured": bool(ollama_status.get("models")),
-                "connected": ollama_status["connected"],
-                "base_url": ollama_status["base_url"],
-                "selected_model": (settings_row.ollama_model if settings_row else None) or (ollama_status["models"][0] if ollama_status["models"] else None),
-                "models": [{"id": m, "label": m} for m in ollama_status.get("models", [])],
-                "last_error": ollama_status.get("error"),
+            "gemini": {
+                "id": "gemini",
+                "label": "Google Gemini API",
+                "configured": bool(gemini_key.api_key),
+                "key_source": gemini_key.source,
+                "key_hint": gemini_key.hint if gemini_key.source == "user" else None,
+                "selected_model": (settings_row.preferred_model if settings_row else None) or cfg.gemini_model,
+                "connected": gemini_test.get("connected", False),
+                "last_error": gemini_test.get("error") if not gemini_test.get("connected") else None,
+                "models": gemini_models,
             },
         },
     }

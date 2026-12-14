@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.conversation_manager import stream_conversation_reply
 from app.api.deps import ensure_owned_record, get_current_user
+from app.core.config import get_settings
 from app.core.rate_limit import enforce_rate_limit
 from app.database.session import get_db
 from app.models.conversation import Conversation, Feedback, Message
@@ -157,7 +158,12 @@ async def stream_message(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await enforce_rate_limit(request, scope="chat_stream", limit=45)
+    await enforce_rate_limit(
+        request,
+        scope="chat_stream",
+        limit=get_settings().echo_ai_rate_limit_per_minute,
+        user_id=user.id,
+    )
     conv = await _get_owned_conversation(db, conversation_id=conversation_id, user_id=user.id)
 
     if payload.project_id and conv.project_id != payload.project_id:
@@ -189,7 +195,12 @@ async def regenerate_last_reply(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await enforce_rate_limit(request, scope="chat_stream", limit=45)
+    await enforce_rate_limit(
+        request,
+        scope="chat_stream",
+        limit=get_settings().echo_ai_rate_limit_per_minute,
+        user_id=user.id,
+    )
     conv = await _get_owned_conversation(db, conversation_id=conversation_id, user_id=user.id)
 
     rows = (
@@ -238,7 +249,12 @@ async def edit_and_resend_message(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await enforce_rate_limit(request, scope="chat_stream", limit=45)
+    await enforce_rate_limit(
+        request,
+        scope="chat_stream",
+        limit=get_settings().echo_ai_rate_limit_per_minute,
+        user_id=user.id,
+    )
     conv = await _get_owned_conversation(db, conversation_id=conversation_id, user_id=user.id)
 
     target_msg = (
@@ -293,7 +309,12 @@ async def direct_chat_stream(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await enforce_rate_limit(request, scope="chat_stream", limit=45)
+    await enforce_rate_limit(
+        request,
+        scope="chat_stream",
+        limit=get_settings().echo_ai_rate_limit_per_minute,
+        user_id=user.id,
+    )
     if payload.conversation_id:
         conv = await _get_owned_conversation(
             db, conversation_id=payload.conversation_id, user_id=user.id
@@ -334,7 +355,12 @@ async def direct_chat_json(
     db: AsyncSession = Depends(get_db),
 ):
     """Non-streaming chat convenience wrapper backed by the exact same AI Provider Manager."""
-    await enforce_rate_limit(request, scope="chat_stream", limit=45)
+    await enforce_rate_limit(
+        request,
+        scope="chat_stream",
+        limit=get_settings().echo_ai_rate_limit_per_minute,
+        user_id=user.id,
+    )
     if payload.conversation_id:
         conv = await _get_owned_conversation(
             db, conversation_id=payload.conversation_id, user_id=user.id

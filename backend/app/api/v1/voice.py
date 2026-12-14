@@ -1,11 +1,13 @@
 """Voice endpoints: Live bidirectional WebSocket, TTS synthesis, and STT transcription."""
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, WebSocket, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, status
 import jwt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.core.config import get_settings
+from app.core.rate_limit import enforce_rate_limit
 from app.core.security import decode_access_token
 from app.database.session import AsyncSessionLocal, get_db
 from app.models.character import CharacterPreference
@@ -27,9 +29,16 @@ async def list_voices():
 @router.post("/tts")
 async def text_to_speech(
     payload: TTSRequest,
+    request: Request,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    await enforce_rate_limit(
+        request,
+        scope="voice_tts",
+        limit=get_settings().echo_ai_rate_limit_per_minute,
+        user_id=user.id,
+    )
     voice_name = payload.voice_name
     if not voice_name:
         pref = (
@@ -56,11 +65,18 @@ async def text_to_speech(
 
 @router.post("/stt")
 async def speech_to_text(
+    request: Request,
     audio: UploadFile = File(...),
     language: str = Form("en-US"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    await enforce_rate_limit(
+        request,
+        scope="voice_stt",
+        limit=get_settings().echo_ai_rate_limit_per_minute,
+        user_id=user.id,
+    )
     raw = await audio.read()
     if len(raw) > 12 * 1024 * 1024:
         raise HTTPException(

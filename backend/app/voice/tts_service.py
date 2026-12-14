@@ -32,7 +32,7 @@ async def synthesize_speech(
     if not key_info.api_key:
         return {
             "mode": "browser_fallback",
-            "reason": "GEMINI_API_KEY not configured",
+            "reason": "Central backend GEMINI_API_KEY not configured",
             "voice_name": voice_name,
             "speed": speed,
             "text": text,

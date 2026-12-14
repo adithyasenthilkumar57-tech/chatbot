@@ -117,25 +117,33 @@ export default function HomePage() {
 
   const openTasks = tasks.filter((t) => t.status === "todo" || t.status === "in_progress");
   const displayName = user?.profile?.display_name || user?.username || "Operator";
+  const sharedAiReady = Boolean(
+    settings?.shared_ai_available ||
+      settings?.ai_access_ready ||
+      settings?.gemini_key_configured ||
+      settings?.groq_key_configured
+  );
 
   return (
     <div className="mx-auto max-w-6xl space-y-8">
-      {settings && !settings.gemini_key_configured && !settings.groq_key_configured && (
+      {settings && !sharedAiReady && (
         <div className="flex flex-col gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
             <div>
               <p className="text-xs font-semibold text-[var(--echo-fg)]">
-                Connect an AI Provider Key to enable live responses
+                ECHO AI service requires administrator configuration
               </p>
               <p className="text-xs text-[var(--echo-fg-muted)]">
-                Keys are encrypted at rest on your backend and never exposed to frontend bundles.
+                The central backend AI provider is not active yet. Please contact an administrator to configure server <code>GROQ_API_KEY</code> or fallback <code>GEMINI_API_KEY</code>.
               </p>
             </div>
           </div>
-          <Button size="sm" variant="accent" onClick={() => router.push("/settings")}>
-            Configure Key
-          </Button>
+          {user?.is_admin && (
+            <Button size="sm" variant="accent" onClick={() => router.push("/settings")}>
+              Manage Provider
+            </Button>
+          )}
         </div>
       )}
 
@@ -152,6 +160,15 @@ export default function HomePage() {
               </Badge>
               <Badge tone={desktopAgentStatus?.connected ? "success" : "warning"}>
                 Agent {desktopAgentStatus?.connected ? "Connected" : "Offline"}
+              </Badge>
+              <Badge tone={sharedAiReady ? "success" : "warning"}>
+                {settings?.shared_groq_configured
+                  ? "Central Groq Active"
+                  : settings?.shared_gemini_configured
+                  ? "Central Gemini Active"
+                  : sharedAiReady
+                  ? "AI Service Ready"
+                  : "AI Setup Needed"}
               </Badge>
             </div>
 

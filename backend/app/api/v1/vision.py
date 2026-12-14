@@ -5,7 +5,7 @@ import base64
 from io import BytesIO
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from google.genai.errors import APIError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +17,8 @@ from app.ai.prompt_manager import build_system_instruction
 from app.ai.safety import sanitize_assistant_output
 from app.ai.usage_tracker import log_model_usage
 from app.api.deps import get_current_user
+from app.core.config import get_settings
+from app.core.rate_limit import enforce_rate_limit
 from app.database.session import get_db
 from app.models.conversation import Conversation, Message
 from app.models.governance import Permission
@@ -89,15 +91,22 @@ async def capture_local_screen(
 @router.post("/analyze")
 async def analyze_screen_capture(
     payload: ScreenAnalyzeRequest,
+    request: Request,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    await enforce_rate_limit(
+        request,
+        scope="vision_analyze",
+        limit=get_settings().echo_ai_rate_limit_per_minute,
+        user_id=user.id,
+    )
     await _ensure_screen_permission(db, user.id)
     key_info = await resolve_user_gemini_key(db, user.id)
     if not key_info.api_key:
         raise HTTPException(
             status_code=status.HTTP_412_PRECONDITION_FAILED,
-            detail="Gemini API key is required for screen understanding. Configure GEMINI_API_KEY in Settings.",
+            detail="Screen understanding requires ECHO's central Gemini provider. Ask an administrator to configure a valid backend GEMINI_API_KEY.",
         )
 
     import base64

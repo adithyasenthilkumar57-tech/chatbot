@@ -45,6 +45,13 @@ def get_supported_models() -> list[ModelSpec]:
             recommended_for="Ultra-low-latency replies and high-throughput checks",
         ),
         ModelSpec(
+            id="gemini-2.5-flash-lite",
+            label="Gemini 2.5 Flash-Lite",
+            tier="lite",
+            capabilities=("text", "streaming", "structured"),
+            recommended_for="Legacy-compatible fast flash-lite tier",
+        ),
+        ModelSpec(
             id="gemini-4-hydrogen",
             label="Gemini 4 Hydrogen",
             tier="flagship",
@@ -103,13 +110,89 @@ def get_supported_models() -> list[ModelSpec]:
     return unique
 
 
-def resolve_chat_model(requested: str | None, user_preferred: str | None = None) -> str:
+_NON_GEMINI_CHAT_PREFIXES = (
+    "llama-",
+    "openai/",
+    "qwen/",
+    "mixtral-",
+    "deepseek-",
+    "meta-llama/",
+    "whisper",
+)
+_NON_CHAT_MODEL_TOKENS = (
+    "embedding",
+    "imagen",
+    "veo",
+    "lyria",
+    "aqa",
+    "-tts",
+    "-transcribe",
+    "-live",
+    "robotics",
+    "whisper",
+    "guard",
+    "orpheus",
+    "playai",
+    "safeguard",
+)
+
+
+def validate_provider_model_id(provider: str, model_id: str | None) -> tuple[bool, str | None]:
+    """Validate that an explicit model ID belongs to the target provider's chat catalog."""
+    if model_id is None or not model_id.strip():
+        return True, None
+    cleaned = model_id.strip()
+    if len(cleaned) > 96 or any(ch.isspace() for ch in cleaned):
+        return False, "Model ID must not contain whitespace or exceed 96 characters."
+
+    low = cleaned.lower()
+    if any(tok in low for tok in _NON_CHAT_MODEL_TOKENS):
+        return (
+            False,
+            f"Model '{cleaned}' is not a text chat model. Please choose a supported {provider.upper()} chat model.",
+        )
+
+    if provider == "groq":
+        if low.startswith("gemini"):
+            return (
+                False,
+                f"Model '{cleaned}' belongs to Google Gemini, not Groq. Select a Groq model such as llama-3.3-70b-versatile.",
+            )
+        return True, None
+
+    if provider == "gemini":
+        if low.startswith(_NON_GEMINI_CHAT_PREFIXES) or not low.startswith("gemini"):
+            return (
+                False,
+                f"Model '{cleaned}' is not a valid Google Gemini chat model. Choose a Gemini model such as gemini-3.6-flash or gemini-4-hydrogen.",
+            )
+        return True, None
+
+    return True, None
+
+
+def resolve_chat_model(
+    requested: str | None,
+    user_preferred: str | None = None,
+    *,
+    strict: bool = False,
+) -> str:
     settings = get_settings()
     allowed = {m.id for m in get_supported_models() if "text" in m.capabilities}
-    if requested and requested in allowed:
-        return requested
-    if user_preferred and user_preferred in allowed:
-        return user_preferred
+    if requested and requested.strip():
+        cleaned_req = requested.strip()
+        ok, err = validate_provider_model_id("gemini", cleaned_req)
+        if not ok:
+            if strict:
+                raise ValueError(err or f"Invalid Gemini model: {cleaned_req}")
+        else:
+            if strict or cleaned_req in allowed or cleaned_req.lower().startswith("gemini"):
+                return cleaned_req
+    if user_preferred and user_preferred.strip():
+        pref = user_preferred.strip()
+        ok_pref, _ = validate_provider_model_id("gemini", pref)
+        if ok_pref and (pref in allowed or strict):
+            return pref
     return settings.gemini_model
 
 

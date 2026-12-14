@@ -97,9 +97,12 @@ async def health():
         "database_ready": db_ok,
         "database_error": db_err,
         "vercel_ephemeral_sqlite_warning": bool(IS_VERCEL and not app_settings.is_postgres),
+        "default_provider": get_settings().ai_primary_provider,
+        "default_groq_model": get_settings().groq_model,
         "default_model": app_settings.gemini_model,
         "live_model": app_settings.gemini_live_model,
-        "gemini_env_key_present": bool(app_settings.active_gemini_api_key),
+        "groq_env_key_present": bool(get_settings().active_groq_api_key),
+        "gemini_env_key_present": bool(get_settings().active_gemini_api_key),
     }
 
 

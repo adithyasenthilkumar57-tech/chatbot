@@ -156,16 +156,18 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 
 _USER_SETTINGS_NEW_COLUMNS = [
-    ("ai_provider", "VARCHAR(32) NOT NULL DEFAULT 'gemini'"),
-    ("provider_mode", "VARCHAR(16) NOT NULL DEFAULT 'auto'"),
-    ("fallback_provider", "VARCHAR(32) NOT NULL DEFAULT 'groq'"),
-    ("provider_priority_json", "TEXT NOT NULL DEFAULT '[\"gemini\",\"groq\",\"ollama\"]'"),
+    ("ai_provider", "VARCHAR(32) NOT NULL DEFAULT 'groq'"),
+    ("provider_mode", "VARCHAR(16) NOT NULL DEFAULT 'manual'"),
+    ("fallback_provider", "VARCHAR(32) NOT NULL DEFAULT 'none'"),
+    ("provider_priority_json", "TEXT NOT NULL DEFAULT '[\"groq\",\"gemini\"]'"),
+    ("default_provider_v2", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("manual_routing_v3", "BOOLEAN NOT NULL DEFAULT 0"),
     ("encrypted_groq_api_key", "TEXT"),
     ("groq_key_hint", "VARCHAR(32)"),
     ("preferred_groq_model", "VARCHAR(96)"),
     ("ollama_base_url", "VARCHAR(255) NOT NULL DEFAULT 'http://localhost:11434'"),
     ("ollama_model", "VARCHAR(120)"),
-    ("auto_fallback_enabled", "BOOLEAN NOT NULL DEFAULT 1"),
+    ("auto_fallback_enabled", "BOOLEAN NOT NULL DEFAULT 0"),
     ("local_llm_base_url", "VARCHAR(255)"),
     ("local_llm_model", "VARCHAR(120)"),
     ("echo_mode", "VARCHAR(32) NOT NULL DEFAULT 'auto'"),
@@ -189,6 +191,10 @@ async def init_db_models() -> None:
                 await conn.execute(
                     text("ALTER TABLE users ADD COLUMN supabase_user_id VARCHAR(64)")
                 )
+            if "is_admin" not in user_cols:
+                await conn.execute(
+                    text("ALTER TABLE users ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT 0")
+                )
             await conn.execute(
                 text(
                     "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_supabase_user_id ON users (supabase_user_id)"
@@ -202,9 +208,29 @@ async def init_db_models() -> None:
                     await conn.execute(
                         text(f"ALTER TABLE user_settings ADD COLUMN {col_name} {col_def}")
                     )
+            await conn.execute(
+                text(
+                    "UPDATE user_settings SET ai_provider = 'groq', fallback_provider = 'gemini', "
+                    "provider_priority_json = '[\"groq\",\"gemini\",\"ollama\"]', default_provider_v2 = 1 "
+                    "WHERE default_provider_v2 = 0 AND ai_provider = 'gemini' AND fallback_provider = 'groq'"
+                )
+            )
+            await conn.execute(
+                text("UPDATE user_settings SET default_provider_v2 = 1 WHERE default_provider_v2 = 0")
+            )
+            await conn.execute(
+                text(
+                    "UPDATE user_settings SET provider_mode = 'manual', fallback_provider = 'none', "
+                    "auto_fallback_enabled = 0, provider_priority_json = '[\"groq\",\"gemini\"]', manual_routing_v3 = 1 "
+                    "WHERE manual_routing_v3 = 0"
+                )
+            )
         elif dialect == "postgresql":
             await conn.execute(
                 text("ALTER TABLE users ADD COLUMN IF NOT EXISTS supabase_user_id VARCHAR(64)")
+            )
+            await conn.execute(
+                text("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE")
             )
             await conn.execute(
                 text(
@@ -213,7 +239,9 @@ async def init_db_models() -> None:
             )
             for col_name, col_def in _USER_SETTINGS_NEW_COLUMNS:
                 if col_name == "provider_priority_json":
-                    pg_def = "JSON NOT NULL DEFAULT '[\"gemini\",\"groq\",\"ollama\"]'::json"
+                    pg_def = "JSON NOT NULL DEFAULT '[\"groq\",\"gemini\"]'::json"
+                elif col_name in {"default_provider_v2", "manual_routing_v3", "auto_fallback_enabled"}:
+                    pg_def = "BOOLEAN NOT NULL DEFAULT FALSE"
                 else:
                     pg_def = col_def.replace("DEFAULT 1", "DEFAULT TRUE")
                 await conn.execute(
@@ -221,3 +249,20 @@ async def init_db_models() -> None:
                         f"ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS {col_name} {pg_def}"
                     )
                 )
+            await conn.execute(
+                text(
+                    "UPDATE user_settings SET ai_provider = 'groq', fallback_provider = 'none', "
+                    "provider_priority_json = '[\"groq\",\"gemini\"]'::json, default_provider_v2 = TRUE "
+                    "WHERE default_provider_v2 = FALSE AND ai_provider = 'gemini' AND fallback_provider = 'groq'"
+                )
+            )
+            await conn.execute(
+                text("UPDATE user_settings SET default_provider_v2 = TRUE WHERE default_provider_v2 = FALSE")
+            )
+            await conn.execute(
+                text(
+                    "UPDATE user_settings SET provider_mode = 'manual', fallback_provider = 'none', "
+                    "auto_fallback_enabled = FALSE, provider_priority_json = '[\"groq\",\"gemini\"]'::json, manual_routing_v3 = TRUE "
+                    "WHERE manual_routing_v3 = FALSE"
+                )
+            )

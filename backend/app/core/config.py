@@ -47,15 +47,15 @@ class Settings(BaseSettings):
     gemini_embedding_model: str = "gemini-embedding-001"
     gemini_timeout_seconds: int = 45
 
-    # Groq API & Multi-Provider Routing (strictly backend-only; free-tier first)
+    # Groq + Gemini Multi-Provider Routing (strictly backend-only; manual user provider/model choice)
     groq_api_key: str | None = Field(default=None, alias="GROQ_API_KEY")
     groq_model: str = Field(default="llama-3.3-70b-versatile", alias="GROQ_MODEL")
-    ai_provider_mode: Literal["auto", "manual"] = Field(default="auto", alias="AI_PROVIDER_MODE")
+    ai_provider_mode: Literal["auto", "manual"] = Field(default="manual", alias="AI_PROVIDER_MODE")
     ai_primary_provider: Literal["gemini", "groq", "ollama", "local_llm", "custom_finetuned"] = Field(
-        default="gemini", alias="AI_PRIMARY_PROVIDER"
+        default="groq", alias="AI_PRIMARY_PROVIDER"
     )
     ai_fallback_provider: Literal["gemini", "groq", "ollama", "none"] = Field(
-        default="groq", alias="AI_FALLBACK_PROVIDER"
+        default="none", alias="AI_FALLBACK_PROVIDER"
     )
     ollama_base_url: str = Field(default="http://localhost:11434", alias="OLLAMA_BASE_URL")
     ollama_model: str | None = Field(default=None, alias="OLLAMA_MODEL")
@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     echo_encryption_key: str = "echo-dev-insecure-enc-secret-replace-before-prod-32bytes"
     echo_access_token_expire_minutes: int = 1440
     echo_local_auto_workspace: bool = Field(default=(not IS_VERCEL), alias="ECHO_LOCAL_AUTO_WORKSPACE")
+    echo_admin_emails: str = Field(default="", alias="ECHO_ADMIN_EMAILS")
+    echo_ai_rate_limit_per_minute: int = Field(
+        default=30, alias="ECHO_AI_RATE_LIMIT_PER_MINUTE", ge=5, le=300
+    )
 
     # Supabase Auth (URL + Publishable Key; never commit real production credentials)
     supabase_url: str | None = Field(default=None, alias="SUPABASE_URL")
@@ -117,6 +121,8 @@ class Settings(BaseSettings):
         cleaned = value.strip()
         if not cleaned or cleaned in {
             "your_key_here",
+            "your_gemini_api_key_here",
+            "your_groq_api_key_here",
             "YOUR_NEW_GROQ_API_KEY",
             "YOUR_GROQ_API_KEY",
             "sb_publishable_your_key_here",
@@ -134,12 +140,29 @@ class Settings(BaseSettings):
     @property
     def active_gemini_api_key(self) -> str | None:
         """Return the configured server-level Gemini API key if valid."""
-        return self.gemini_api_key or self.google_api_key
+        raw = (
+            self.gemini_api_key
+            or self.google_api_key
+            or os.environ.get("GEMINI_API_KEY")
+            or os.environ.get("GOOGLE_API_KEY")
+            or os.environ.get("GOOGLE_GEMINI_API_KEY")
+        )
+        return self._clean_placeholder_key(raw)
 
     @property
     def active_groq_api_key(self) -> str | None:
         """Return the configured server-level Groq API key if valid."""
-        return self.groq_api_key
+        raw = self.groq_api_key or os.environ.get("GROQ_API_KEY")
+        return self._clean_placeholder_key(raw)
+
+    @property
+    def admin_emails_set(self) -> set[str]:
+        """Return lowercase email addresses granted administrator management access."""
+        return {
+            item.strip().lower()
+            for item in (self.echo_admin_emails or "").split(",")
+            if item.strip()
+        }
 
     @property
     def active_supabase_url(self) -> str | None:

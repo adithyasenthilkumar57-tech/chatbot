@@ -61,7 +61,11 @@ async def check_integration(
         if not key_info.api_key:
             integ.status = "requires_config"
             await db.commit()
-            return {"provider": provider, "status": "requires_config", "detail": "No Gemini API key configured."}
+            return {
+                "provider": provider,
+                "status": "requires_config",
+                "detail": "Central backend GEMINI_API_KEY is not configured. Contact an administrator.",
+            }
         try:
             res = await GeminiClientService(key_info.api_key).validate_connection()
             integ.status = "connected"

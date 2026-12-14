@@ -46,7 +46,7 @@ async def resolve_user_gemini_key(db: AsyncSession, user_id: str) -> ResolvedGem
         return ResolvedGeminiKey(
             api_key=env_key,
             source="environment",
-            hint=mask_api_key(env_key),
+            hint=None,
         )
 
     return ResolvedGeminiKey(api_key=None, source="none", hint=None)
@@ -92,6 +92,50 @@ class GeminiClientService:
             if len(models) >= 25:
                 break
         return {"connected": True, "available_models_sample": models}
+
+    async def list_live_chat_models(self) -> list[dict[str, Any]]:
+        """Fast, single-attempt lookup of live Gemini chat models supporting generateContent."""
+        probe_client = genai.Client(
+            api_key=self._api_key,
+            http_options=types.HttpOptions(timeout=4500),
+        )
+        excluded_tokens = (
+            "embedding",
+            "imagen",
+            "veo",
+            "lyria",
+            "aqa",
+            "-tts",
+            "-transcribe",
+            "-live",
+            "robotics",
+        )
+        models: list[dict[str, Any]] = []
+        pager = await probe_client.aio.models.list(config={"page_size": 50})
+        async for model in pager:
+            raw_name = str(getattr(model, "name", "") or "").strip()
+            mid = raw_name.removeprefix("models/")
+            low = mid.lower()
+            if not mid or not low.startswith("gemini"):
+                continue
+            if any(tok in low for tok in excluded_tokens):
+                continue
+            actions = list(getattr(model, "supported_actions", None) or [])
+            if actions and "generateContent" not in actions:
+                continue
+            display_name = str(getattr(model, "display_name", "") or "").strip()
+            models.append(
+                {
+                    "id": mid,
+                    "label": display_name or mid,
+                    "tier": "live",
+                    "capabilities": ["text", "streaming"],
+                    "recommended_for": str(getattr(model, "description", "") or "Verified live Gemini model")[:140],
+                }
+            )
+            if len(models) >= 40:
+                break
+        return models
 
     async def stream_generate(
         self,

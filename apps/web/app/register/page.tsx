@@ -142,7 +142,7 @@ export default function RegisterPage() {
               Configure your AI assistant, structured memory, and desktop tools.
             </h2>
             <p className="text-sm text-[#9ca3af] leading-relaxed">
-              Your memories, tasks, projects, and encrypted provider keys stay strictly isolated to your workspace.
+              Your memories, tasks, projects, and conversations stay strictly isolated to your workspace with instant AI access.
             </p>
           </div>
         </div>

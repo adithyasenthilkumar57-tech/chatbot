@@ -21,6 +21,7 @@ os.environ["ECHO_ENV"] = "test"
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{TEST_DB.as_posix()}"
 os.environ["ECHO_STORAGE_DIR"] = str(TEST_STORAGE)
 os.environ["GEMINI_API_KEY"] = ""
+os.environ["GROQ_API_KEY"] = ""
 os.environ["ECHO_JWT_SECRET"] = "test-jwt-secret-key-at-least-32-chars-long"
 os.environ["ECHO_ENCRYPTION_KEY"] = "test-encryption-key-at-least-32-chars"
 os.environ["SUPABASE_URL"] = ""
@@ -28,6 +29,8 @@ os.environ["SUPABASE_PUBLISHABLE_KEY"] = ""
 os.environ["SUPABASE_ANON_KEY"] = ""
 os.environ["GOOGLE_SHEETS_WEB_APP_URL"] = ""
 os.environ["GOOGLE_SHEETS_SHARED_SECRET"] = ""
+os.environ["ECHO_ADMIN_EMAILS"] = ""
+os.environ["ECHO_AI_RATE_LIMIT_PER_MINUTE"] = "30"
 
 from app.core.config import get_settings  # noqa: E402
 get_settings.cache_clear()
@@ -254,7 +257,7 @@ async def test_streaming_chat_and_mocked_gemini_stream():
         # Without any provider configured -> honest diagnostic message & persistence
         stream_res = await client.post(
             f"/api/v1/conversations/{conv_id}/stream",
-            json={"content": "Hello Echo!"},
+            json={"content": "Hello Echo!", "provider": "gemini"},
             headers=headers,
         )
         assert stream_res.status_code == 200
@@ -264,6 +267,11 @@ async def test_streaming_chat_and_mocked_gemini_stream():
         await client.put(
             "/api/v1/settings/gemini-key",
             json={"api_key": "AIza" + "MockedKeyForStreamingTest999", "validate_live": False},
+            headers=headers,
+        )
+        await client.patch(
+            "/api/v1/settings",
+            json={"ai_provider": "gemini", "provider_mode": "manual"},
             headers=headers,
         )
 
@@ -656,6 +664,8 @@ async def test_multi_provider_groq_ollama_failover_and_security():
         prov0 = await client.get("/api/v1/ai/providers", headers=headers)
         assert prov0.status_code == 200
         body0 = prov0.json()
+        assert body0["supported_providers"] == ["groq", "gemini"]
+        assert "ollama" not in body0["providers"]
         assert body0["providers"]["gemini"]["configured"] is False
         assert body0["providers"]["groq"]["configured"] is False
         assert body0["providers"]["groq"]["last_error"] == "GROQ_API_KEY not configured"
@@ -673,14 +683,23 @@ async def test_multi_provider_groq_ollama_failover_and_security():
         assert save_g.json()["configured"] is True
         assert raw_groq_secret not in save_g.text  # Key must be masked cleanly
 
-        # Save a Gemini key as well so we can test Gemini 429 -> Groq failover
+        # Save a Gemini key as well and configure Gemini->Groq order to test Gemini 429 -> Groq failover
         await client.put(
             "/api/v1/settings/gemini-key",
             json={"api_key": "AIza" + "MockedGeminiFailoverKey777", "validate_live": False},
             headers=headers,
         )
+        await client.patch(
+            "/api/v1/settings",
+            json={
+                "ai_provider": "gemini",
+                "fallback_provider": "groq",
+                "provider_priority_json": ["gemini", "groq", "ollama"],
+            },
+            headers=headers,
+        )
 
-        # 3. Gemini raises 429 quota -> Automatic failover preserves user question and answers via Groq!
+        # 3. Gemini raises 429 quota -> Strict manual mode MUST NOT silently switch to Groq!
         async def fake_gemini_429(*_args, **_kwargs):
             raise APIError(429, {"error": {"message": "Quota exceeded"}})
             yield  # pragma: no cover
@@ -701,46 +720,33 @@ async def test_multi_provider_groq_ollama_failover_and_security():
             patch("app.ai.client.GeminiClientService.stream_generate", side_effect=fake_gemini_429),
             patch("app.ai.groq_client.GroqClientService.stream_chat", side_effect=fake_groq_stream),
         ):
-            failover_res = await client.post(
+            no_switch_res = await client.post(
                 f"/api/v1/conversations/{conv['id']}/stream",
                 json={"content": "Explain Python generators simply."},
                 headers=headers,
             )
-        assert failover_res.status_code == 200
-        assert "from Groq." in failover_res.text
+        assert no_switch_res.status_code == 200
+        assert "event: error" in no_switch_res.text
+        assert "from Groq." not in no_switch_res.text
 
-        msgs = (await client.get(f"/api/v1/conversations/{conv['id']}/messages", headers=headers)).json()
-        last_msg = msgs[-1]
-        assert last_msg["metadata_json"]["provider"] == "groq"
-        assert last_msg["metadata_json"]["switched_from"] == "gemini"
-
-        # 4. Both hosted providers fail -> Local Ollama fallback answers transparently
-        from app.ai.groq_client import GroqProviderError
-
-        async def fake_groq_429(**_kwargs):
-            raise GroqProviderError("Rate limited", category="quota_exhausted", status_code=429)
-            yield  # pragma: no cover
-
-        async def fake_ollama_health(_url):
-            return {"connected": True, "base_url": "http://localhost:11434", "models": ["llama3.2"], "error": None}
-
-        async def fake_ollama_stream(**_kwargs):
-            yield "Answered locally by Ollama llama3.2!"
-
+        # 4. User manually selects Groq -> answers cleanly via Groq without touching Gemini
         with (
             patch("app.ai.client.GeminiClientService.stream_generate", side_effect=fake_gemini_429),
-            patch("app.ai.groq_client.GroqClientService.stream_chat", side_effect=fake_groq_429),
-            patch("app.ai.conversation_manager.check_ollama_status", side_effect=fake_ollama_health),
-            patch("app.ai.conversation_manager.stream_ollama_chat", side_effect=fake_ollama_stream),
+            patch("app.ai.groq_client.GroqClientService.stream_chat", side_effect=fake_groq_stream),
         ):
-            ollama_res = await client.post(
+            manual_groq_res = await client.post(
                 "/api/v1/chat",
-                json={"conversation_id": conv["id"], "content": "Follow up using local fallback"},
+                json={
+                    "conversation_id": conv["id"],
+                    "content": "Follow up via manually selected Groq",
+                    "provider": "groq",
+                },
                 headers=headers,
             )
-        assert ollama_res.status_code == 200
-        assert "Answered locally by Ollama llama3.2!" in ollama_res.json()["content"]
-        assert ollama_res.json()["provider"] == "ollama"
+        assert manual_groq_res.status_code == 200
+        assert "from Groq." in manual_groq_res.json()["content"]
+        assert manual_groq_res.json()["provider"] == "groq"
+        assert manual_groq_res.json().get("switched_from") is None
 
         # 5. Cleanly delete Groq key
         del_g = await client.delete("/api/v1/settings/groq-key", headers=headers)
@@ -2007,3 +2013,841 @@ async def test_google_sheets_retry_and_error_resilience():
         clear_google_sheets_dedup_cache()
         get_settings.cache_clear()
         assert asyncio.sleep is orig_sleep
+
+
+@pytest.mark.asyncio
+async def test_centralized_shared_gemini_provider_two_users_and_key_isolation():
+    """Verify two separate users can chat using central backend GEMINI_API_KEY without exposing keys or mixing history."""
+    import json
+    import httpx
+    import jwt
+    from sqlalchemy import select as sa_select
+    from app.models.user import User, UserSettings
+    from app.services.google_sheets import clear_google_sheets_dedup_cache
+
+    clear_google_sheets_dedup_cache()
+    central_gemini_secret = "AIzaCentralServerSecretKeyDoNotLeak9999"
+    sheets_url = "https://script.google.com/macros/s/echo-central-test/exec"
+    sheets_secret = "echo-central-sheets-secret-123"
+
+    supa_token_u1 = jwt.encode(
+        {"sub": "supa-central-u1", "session_id": "central-sess-u1"},
+        "test-supabase-jwt-signing-secret-32chars",
+        algorithm="HS256",
+    )
+    supa_u1 = {
+        "id": "supa-central-u1",
+        "email": "central_u1@example.com",
+        "email_confirmed_at": "2026-12-14T08:00:00Z",
+        "app_metadata": {"provider": "google"},
+        "user_metadata": {"full_name": "Central User One", "email_verified": True},
+    }
+
+    orig_get = httpx.AsyncClient.get
+    orig_post = httpx.AsyncClient.post
+    sheets_posts: list[dict] = []
+
+    async def mock_get(self, url, headers=None, **kwargs):
+        if str(url) != "https://example.supabase.co/auth/v1/user":
+            return await orig_get(self, url, headers=headers, **kwargs)
+        if (headers or {}).get("Authorization") == f"Bearer {supa_token_u1}":
+            return httpx.Response(200, json=supa_u1)
+        return httpx.Response(401, json={"message": "invalid"})
+
+    async def mock_post(self, url, **kwargs):
+        if str(url) != sheets_url:
+            return await orig_post(self, url, **kwargs)
+        payload = kwargs.get("json") or {}
+        sheets_posts.append(payload)
+        return httpx.Response(200, json={"ok": True, "status": "recorded"})
+
+    class _FakePart:
+        function_call = None
+
+        def __init__(self, text: str):
+            self.text = text
+
+    class _FakeContent:
+        def __init__(self, text: str):
+            self.parts = [_FakePart(text)]
+
+    class _FakeCandidate:
+        def __init__(self, text: str):
+            self.content = _FakeContent(text)
+
+    class _FakeUsage:
+        prompt_token_count = 10
+        candidates_token_count = 7
+        total_token_count = 17
+
+    class _FakeChunk:
+        def __init__(self, text: str):
+            self.candidates = [_FakeCandidate(text)]
+            self.usage_metadata = _FakeUsage()
+            self.text = text
+
+    async def fake_central_stream(**kwargs):
+        contents = kwargs.get("contents") or []
+        last_text = str(contents[-1]) if contents else ""
+        if "AlphaProject" in last_text:
+            yield _FakeChunk("Central Gemini reply for AlphaProject.")
+        else:
+            yield _FakeChunk("Central Gemini reply for BetaProject.")
+
+    env_patch = {
+        "GEMINI_API_KEY": central_gemini_secret,
+        "ECHO_ADMIN_EMAILS": "central_admin@example.com",
+        "SUPABASE_URL": "https://example.supabase.co",
+        "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test_key_only",
+        "GOOGLE_SHEETS_WEB_APP_URL": sheets_url,
+        "GOOGLE_SHEETS_SHARED_SECRET": sheets_secret,
+    }
+    try:
+        with patch.dict(os.environ, env_patch):
+            get_settings.cache_clear()
+            with (
+                patch.object(httpx.AsyncClient, "get", new=mock_get),
+                patch.object(httpx.AsyncClient, "post", new=mock_post),
+                patch("app.ai.client.GeminiClientService.stream_generate", side_effect=fake_central_stream),
+                patch(
+                    "app.ai.client.GeminiClientService.validate_connection",
+                    new=AsyncMock(return_value={"connected": True, "available_models_sample": ["gemini-3.6-flash"]}),
+                ),
+                patch(
+                    "app.ai.client.GeminiClientService.list_live_chat_models",
+                    new=AsyncMock(return_value=[{"id": "gemini-3.6-flash", "label": "Gemini 3.6 Flash"}]),
+                ),
+            ):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    # User 1 (Google OAuth) & User 2 (Email/Password) + Admin
+                    ex1 = await client.post("/api/v1/auth/supabase-exchange", json={"access_token": supa_token_u1})
+                    assert ex1.status_code == 200
+                    tok_u1 = ex1.json()["access_token"]
+                    tok_u2 = await _register_user(client, "central_u2@example.com", "central_u2")
+                    tok_adm = await _register_user(client, "central_admin@example.com", "central_admin")
+
+                    h1 = {"Authorization": f"Bearer {tok_u1}"}
+                    h2 = {"Authorization": f"Bearer {tok_u2}"}
+                    hadm = {"Authorization": f"Bearer {tok_adm}"}
+
+                    # Verify settings, provider status, and zero key leakage for regular users
+                    for hdr in (h1, h2):
+                        me = await client.get("/api/v1/auth/me", headers=hdr)
+                        assert me.status_code == 200
+                        assert me.json()["is_admin"] is False
+
+                        st = await client.get("/api/v1/settings", headers=hdr)
+                        assert st.status_code == 200
+                        st_json = st.json()
+                        assert st_json["shared_ai_available"] is True
+                        assert st_json["shared_gemini_configured"] is True
+                        assert st_json["ai_access_ready"] is True
+                        assert st_json["gemini_key_configured"] is True
+                        assert st_json["gemini_key_source"] == "environment"
+                        assert st_json["gemini_key_hint"] is None
+                        assert central_gemini_secret not in st.text
+                        assert "9999" not in st.text
+
+                        prov = await client.get("/api/v1/ai/providers", headers=hdr)
+                        assert prov.status_code == 200
+                        prov_json = prov.json()
+                        assert prov_json["shared_ai_available"] is True
+                        assert prov_json["admin_notice"] is None
+                        assert prov_json["providers"]["gemini"]["key_hint"] is None
+                        assert central_gemini_secret not in prov.text
+                        assert "9999" not in prov.text
+
+                        # Non-admin blocked from admin endpoints and probing shared server key
+                        assert (await client.get("/api/v1/settings/admin/providers", headers=hdr)).status_code == 403
+                        assert (
+                            await client.post(
+                                "/api/v1/settings/admin/test-connection",
+                                json={"provider": "gemini"},
+                                headers=hdr,
+                            )
+                        ).status_code == 403
+                        assert (
+                            await client.post(
+                                "/api/v1/ai/test-connection",
+                                json={"provider": "gemini"},
+                                headers=hdr,
+                            )
+                        ).status_code == 403
+
+                    # Shared key must never be stored in user settings database rows
+                    async with AsyncSessionLocal() as db:
+                        for email in ("central_u1@example.com", "central_u2@example.com"):
+                            u_row = (await db.execute(sa_select(User).where(User.email == email))).scalar_one()
+                            us_row = (
+                                await db.execute(sa_select(UserSettings).where(UserSettings.user_id == u_row.id))
+                            ).scalar_one()
+                            assert us_row.encrypted_gemini_api_key is None
+                            assert us_row.gemini_key_hint is None
+
+                    # Both users chat successfully without configuring personal keys
+                    chat1 = await client.post(
+                        "/api/v1/chat/stream",
+                        json={"content": "Status on AlphaProject?"},
+                        headers=h1,
+                    )
+                    chat2 = await client.post(
+                        "/api/v1/chat/stream",
+                        json={"content": "Status on BetaProject?"},
+                        headers=h2,
+                    )
+                    assert chat1.status_code == 200 and "AlphaProject." in chat1.text
+                    assert chat2.status_code == 200 and "BetaProject." in chat2.text
+
+                    # Verify strict conversation isolation between User 1 and User 2
+                    convs1 = (await client.get("/api/v1/conversations", headers=h1)).json()
+                    convs2 = (await client.get("/api/v1/conversations", headers=h2)).json()
+                    assert len(convs1) == 1 and len(convs2) == 1
+                    assert convs1[0]["id"] != convs2[0]["id"]
+                    assert (
+                        await client.get(f"/api/v1/conversations/{convs1[0]['id']}/messages", headers=h2)
+                    ).status_code == 404
+
+                    # Verify Google Sheets recorded both chats under isolated verified identities and zero API keys
+                    chat_logs = [p for p in sheets_posts if p.get("action") == "record_chat"]
+                    assert len(chat_logs) == 2
+                    assert chat_logs[0]["email"] == "central_u1@example.com"
+                    assert chat_logs[1]["email"] == "central_u2@example.com"
+                    assert central_gemini_secret not in json.dumps(sheets_posts)
+
+                    # Admin manages & tests central provider cleanly without exposing raw key
+                    adm_me = await client.get("/api/v1/auth/me", headers=hadm)
+                    assert adm_me.json()["is_admin"] is True
+                    adm_ov = await client.get("/api/v1/settings/admin/providers", headers=hadm)
+                    assert adm_ov.status_code == 200
+                    assert adm_ov.json()["shared_gemini_configured"] is True
+                    assert central_gemini_secret not in adm_ov.text
+                    adm_probe = await client.post(
+                        "/api/v1/settings/admin/test-connection",
+                        json={"provider": "gemini"},
+                        headers=hadm,
+                    )
+                    assert adm_probe.status_code == 200
+                    assert adm_probe.json()["connected"] is True
+                    assert central_gemini_secret not in adm_probe.text
+    finally:
+        clear_google_sheets_dedup_cache()
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_centralized_provider_missing_and_invalid_key_admin_errors_and_rate_limit():
+    """Verify clear admin errors for missing/invalid central keys and isolated per-user AI rate limiting."""
+    from google.genai.errors import APIError
+
+    # 1. Missing central key -> explicit administrator notice (not asking user to paste key)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        tok = await _register_user(client, "nokey_notice@example.com", "nokey_notice")
+        hdr = {"Authorization": f"Bearer {tok}"}
+        prov = await client.get("/api/v1/ai/providers", headers=hdr)
+        assert prov.status_code == 200
+        assert prov.json()["shared_ai_available"] is False
+        assert "administrator" in (prov.json()["admin_notice"] or "").lower()
+
+        chat_missing = await client.post(
+            "/api/v1/chat/stream",
+            json={"content": "Hello without central key"},
+            headers=hdr,
+        )
+        assert chat_missing.status_code == 200
+        assert "administrator" in chat_missing.text.lower()
+
+    # 2. Invalid central key (HTTP 401 from Gemini) + isolated per-user rate limit
+    env_patch = {
+        "GEMINI_API_KEY": "AIzaInvalidCentralServerKeyForTest999",
+        "ECHO_AI_RATE_LIMIT_PER_MINUTE": "5",
+    }
+    try:
+        with patch.dict(os.environ, env_patch):
+            get_settings.cache_clear()
+
+            async def fake_invalid_stream(**_kwargs):
+                raise APIError(401, {"error": {"message": "API key not valid"}})
+                yield  # pragma: no cover
+
+            with patch("app.ai.client.GeminiClientService.stream_generate", side_effect=fake_invalid_stream):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    tok_a = await _register_user(client, "rl_user_a@example.com", "rl_user_a")
+                    tok_b = await _register_user(client, "rl_user_b@example.com", "rl_user_b")
+                    ha = {"Authorization": f"Bearer {tok_a}"}
+                    hb = {"Authorization": f"Bearer {tok_b}"}
+
+                    # First 5 requests from User A hit invalid central key cleanly without leaking key
+                    for i in range(5):
+                        res_a = await client.post(
+                            "/api/v1/chat/stream",
+                            json={"content": f"Turn {i}"},
+                            headers=ha,
+                        )
+                        assert res_a.status_code == 200
+                        assert "AIzaInvalidCentralServerKeyForTest999" not in res_a.text
+                        if i == 0:
+                            assert "administrator" in res_a.text.lower()
+
+                    # 6th request for User A is rate-limited (429), while User B stays unblocked (200)!
+                    blocked_a = await client.post(
+                        "/api/v1/chat/stream",
+                        json={"content": "Turn 6"},
+                        headers=ha,
+                    )
+                    assert blocked_a.status_code == 429
+
+                    ok_b = await client.post(
+                        "/api/v1/chat/stream",
+                        json={"content": "User B isolated bucket"},
+                        headers=hb,
+                    )
+                    assert ok_b.status_code == 200
+    finally:
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_centralized_shared_groq_default_and_gemini_optional_fallback():
+    """Verify Groq is the default central AI provider for all users, with optional Gemini fallback and zero key exposure."""
+    import json
+    import httpx
+    import jwt
+    from sqlalchemy import select as sa_select
+    from app.ai.groq_client import GroqProviderError, RECOMMENDED_GROQ_MODELS
+    from app.models.user import User, UserSettings
+    from app.services.google_sheets import clear_google_sheets_dedup_cache
+
+    clear_google_sheets_dedup_cache()
+
+    # 1. Verify current supported production Groq models are configured
+    rec_ids = [m["id"] for m in RECOMMENDED_GROQ_MODELS]
+    assert "llama-3.3-70b-versatile" in rec_ids
+    assert "openai/gpt-oss-120b" in rec_ids
+    assert "qwen/qwen3-32b" not in rec_ids
+    assert "meta-llama/llama-4-scout-17b-16e-instruct" not in rec_ids
+
+    central_groq_secret = "gsk_CentralServerGroqSecretDoNotLeak7777"
+    central_gemini_secret = "AIzaOptionalFallbackGeminiKeySecret8888"
+    sheets_url = "https://script.google.com/macros/s/echo-groq-central/exec"
+    sheets_secret = "echo-groq-sheets-secret-456"
+
+    supa_token_u1 = jwt.encode(
+        {"sub": "supa-groq-u1", "session_id": "groq-sess-u1"},
+        "test-supabase-jwt-signing-secret-32chars",
+        algorithm="HS256",
+    )
+    supa_u1 = {
+        "id": "supa-groq-u1",
+        "email": "groq_u1@example.com",
+        "email_confirmed_at": "2026-12-14T10:00:00Z",
+        "app_metadata": {"provider": "google"},
+        "user_metadata": {"full_name": "Groq User One", "email_verified": True},
+    }
+
+    orig_get = httpx.AsyncClient.get
+    orig_post = httpx.AsyncClient.post
+    sheets_posts: list[dict] = []
+
+    async def mock_get(self, url, headers=None, **kwargs):
+        if str(url) != "https://example.supabase.co/auth/v1/user":
+            return await orig_get(self, url, headers=headers, **kwargs)
+        if (headers or {}).get("Authorization") == f"Bearer {supa_token_u1}":
+            return httpx.Response(200, json=supa_u1)
+        return httpx.Response(401, json={"message": "invalid"})
+
+    async def mock_post(self, url, **kwargs):
+        if str(url) != sheets_url:
+            return await orig_post(self, url, **kwargs)
+        payload = kwargs.get("json") or {}
+        sheets_posts.append(payload)
+        return httpx.Response(200, json={"ok": True, "status": "recorded"})
+
+    async def fake_groq_default_stream(**kwargs):
+        msgs = kwargs.get("messages") or []
+        prompt_text = str(msgs[-1]["content"]) if msgs else ""
+        if "AlphaGroq" in prompt_text:
+            yield {"type": "token", "text": f"Central Groq ({kwargs['model']}) reply for AlphaGroq."}
+        else:
+            yield {"type": "token", "text": f"Central Groq ({kwargs['model']}) reply for BetaGroq."}
+        yield {"type": "usage", "input_tokens": 14, "output_tokens": 10, "total_tokens": 24}
+
+    # 2. Central GROQ_API_KEY only (no GEMINI_API_KEY) -> all authenticated users default to Groq
+    env_groq_only = {
+        "GROQ_API_KEY": central_groq_secret,
+        "GEMINI_API_KEY": "",
+        "ECHO_ADMIN_EMAILS": "groq_admin@example.com",
+        "SUPABASE_URL": "https://example.supabase.co",
+        "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test_key_only",
+        "GOOGLE_SHEETS_WEB_APP_URL": sheets_url,
+        "GOOGLE_SHEETS_SHARED_SECRET": sheets_secret,
+    }
+    try:
+        with patch.dict(os.environ, env_groq_only):
+            get_settings.cache_clear()
+            with (
+                patch.object(httpx.AsyncClient, "get", new=mock_get),
+                patch.object(httpx.AsyncClient, "post", new=mock_post),
+                patch("app.ai.groq_client.GroqClientService.stream_chat", side_effect=fake_groq_default_stream),
+                patch(
+                    "app.ai.groq_client.GroqClientService.list_live_models",
+                    new=AsyncMock(return_value=[{"id": "llama-3.3-70b-versatile", "label": "llama-3.3-70b-versatile"}]),
+                ),
+            ):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    ex1 = await client.post("/api/v1/auth/supabase-exchange", json={"access_token": supa_token_u1})
+                    assert ex1.status_code == 200
+                    tok_u1 = ex1.json()["access_token"]
+                    tok_u2 = await _register_user(client, "groq_u2@example.com", "groq_u2")
+                    tok_adm = await _register_user(client, "groq_admin@example.com", "groq_admin")
+
+                    h1 = {"Authorization": f"Bearer {tok_u1}"}
+                    h2 = {"Authorization": f"Bearer {tok_u2}"}
+                    hadm = {"Authorization": f"Bearer {tok_adm}"}
+
+                    for hdr in (h1, h2):
+                        st = await client.get("/api/v1/settings", headers=hdr)
+                        assert st.status_code == 200
+                        st_json = st.json()
+                        assert st_json["ai_provider"] == "groq"
+                        assert st_json["fallback_provider"] == "gemini"
+                        assert st_json["shared_ai_available"] is True
+                        assert st_json["shared_groq_configured"] is True
+                        assert st_json["shared_gemini_configured"] is False
+                        assert st_json["groq_key_configured"] is True
+                        assert st_json["groq_key_source"] == "environment"
+                        assert st_json["groq_key_hint"] is None
+                        assert central_groq_secret not in st.text
+                        assert "7777" not in st.text
+
+                        prov = await client.get("/api/v1/ai/providers", headers=hdr)
+                        assert prov.status_code == 200
+                        pj = prov.json()
+                        assert pj["shared_primary_provider"] == "groq"
+                        assert pj["default_provider"] == "groq"
+                        assert pj["admin_notice"] is None
+                        assert pj["providers"]["groq"]["configured"] is True
+                        assert pj["providers"]["groq"]["key_hint"] is None
+                        assert central_groq_secret not in prov.text
+
+                    # Verify DB user_settings never stores shared GROQ_API_KEY
+                    async with AsyncSessionLocal() as db:
+                        for email in ("groq_u1@example.com", "groq_u2@example.com"):
+                            u_row = (await db.execute(sa_select(User).where(User.email == email))).scalar_one()
+                            us_row = (
+                                await db.execute(sa_select(UserSettings).where(UserSettings.user_id == u_row.id))
+                            ).scalar_one()
+                            assert us_row.ai_provider == "groq"
+                            assert us_row.encrypted_groq_api_key is None
+                            assert us_row.groq_key_hint is None
+
+                    # Both users chat via default Groq (llama-3.3-70b-versatile) without configuring keys
+                    res1 = await client.post("/api/v1/chat", json={"content": "Summarize AlphaGroq"}, headers=h1)
+                    res2 = await client.post("/api/v1/chat", json={"content": "Summarize BetaGroq"}, headers=h2)
+                    assert res1.status_code == 200
+                    assert res2.status_code == 200
+                    assert res1.json()["provider"] == "groq"
+                    assert res1.json()["model"] == "llama-3.3-70b-versatile"
+                    assert "AlphaGroq" in res1.json()["content"]
+                    assert res2.json()["provider"] == "groq"
+                    assert res2.json()["model"] == "llama-3.3-70b-versatile"
+                    assert "BetaGroq" in res2.json()["content"]
+
+                    # Conversation history isolation check
+                    c1 = (await client.get("/api/v1/conversations", headers=h1)).json()
+                    c2 = (await client.get("/api/v1/conversations", headers=h2)).json()
+                    assert len(c1) == 1 and len(c2) == 1 and c1[0]["id"] != c2[0]["id"]
+                    assert (await client.get(f"/api/v1/conversations/{c1[0]['id']}/messages", headers=h2)).status_code == 404
+
+                    # Google Sheets preserved & logged under separate identities with Groq model
+                    chat_logs = [p for p in sheets_posts if p.get("action") == "record_chat"]
+                    assert len(chat_logs) == 2
+                    assert chat_logs[0]["email"] == "groq_u1@example.com"
+                    assert chat_logs[0]["AI_model"] == "groq:llama-3.3-70b-versatile"
+                    assert chat_logs[1]["email"] == "groq_u2@example.com"
+                    assert chat_logs[1]["AI_model"] == "groq:llama-3.3-70b-versatile"
+                    assert central_groq_secret not in json.dumps(sheets_posts)
+
+                    # Admin connection probe succeeds for admin, 403 for non-admin
+                    assert (
+                        await client.post("/api/v1/settings/admin/test-connection", json={"provider": "groq"}, headers=h1)
+                    ).status_code == 403
+                    adm_probe = await client.post(
+                        "/api/v1/settings/admin/test-connection",
+                        json={"provider": "groq"},
+                        headers=hadm,
+                    )
+                    assert adm_probe.status_code == 200
+                    assert adm_probe.json()["connected"] is True
+                    assert central_groq_secret not in adm_probe.text
+
+        # 3. Groq 429 even when Gemini is configured -> NO silent switch; user must manually choose Gemini
+        class _FakeGPart:
+            function_call = None
+            text = "Manual Gemini selection answered cleanly."
+
+        class _FakeGContent:
+            parts = [_FakeGPart()]
+
+        class _FakeGCandidate:
+            content = _FakeGContent()
+
+        class _FakeGChunk:
+            candidates = [_FakeGCandidate()]
+            usage_metadata = None
+            text = "Manual Gemini selection answered cleanly."
+
+        async def fake_groq_quota(**_kwargs):
+            raise GroqProviderError("Groq quota reached", category="quota_exhausted", status_code=429)
+            yield  # pragma: no cover
+
+        async def fake_gemini_manual(*_args, **_kwargs):
+            yield _FakeGChunk()
+
+        env_groq_plus_gemini = {
+            **env_groq_only,
+            "GEMINI_API_KEY": central_gemini_secret,
+        }
+        with patch.dict(os.environ, env_groq_plus_gemini):
+            get_settings.cache_clear()
+            with (
+                patch.object(httpx.AsyncClient, "post", new=mock_post),
+                patch("app.ai.groq_client.GroqClientService.stream_chat", side_effect=fake_groq_quota),
+                patch("app.ai.client.GeminiClientService.stream_generate", side_effect=fake_gemini_manual),
+            ):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    tok_fb = await _register_user(client, "groq_fb@example.com", "groq_fb")
+                    res_no_switch = await client.post(
+                        "/api/v1/chat",
+                        json={"content": "Do not silently switch on Groq 429"},
+                        headers={"Authorization": f"Bearer {tok_fb}"},
+                    )
+                    assert res_no_switch.status_code == 200
+                    assert "Manual Gemini selection" not in res_no_switch.json()["content"]
+                    assert res_no_switch.json().get("failures")
+
+                    res_manual_gem = await client.post(
+                        "/api/v1/chat",
+                        json={"content": "Now user chooses Gemini manually", "provider": "gemini"},
+                        headers={"Authorization": f"Bearer {tok_fb}"},
+                    )
+                    assert res_manual_gem.status_code == 200
+                    assert res_manual_gem.json()["provider"] == "gemini"
+                    assert res_manual_gem.json().get("switched_from") is None
+                    assert "Manual Gemini selection answered cleanly." in res_manual_gem.json()["content"]
+
+        # 4. Invalid Groq key (401) without Gemini fallback -> clean admin error & zero key exposure
+        async def fake_groq_401(**_kwargs):
+            raise GroqProviderError(
+                "Central Groq API authentication failed. Please ask an administrator to verify the backend GROQ_API_KEY.",
+                category="auth_error",
+                status_code=401,
+            )
+            yield  # pragma: no cover
+
+        with patch.dict(os.environ, env_groq_only):
+            get_settings.cache_clear()
+            with (
+                patch.object(httpx.AsyncClient, "post", new=mock_post),
+                patch("app.ai.groq_client.GroqClientService.stream_chat", side_effect=fake_groq_401),
+            ):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    tok_err = await _register_user(client, "groq_401@example.com", "groq_401")
+                    res_err = await client.post(
+                        "/api/v1/chat/stream",
+                        json={"content": "Hello with bad Groq key"},
+                        headers={"Authorization": f"Bearer {tok_err}"},
+                    )
+                    assert res_err.status_code == 200
+                    assert central_groq_secret not in res_err.text
+                    assert "administrator" in res_err.text.lower()
+                    assert "GROQ_API_KEY" in res_err.text
+    finally:
+        clear_google_sheets_dedup_cache()
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_two_provider_multi_model_strict_routing_and_preferences():
+    """Verify strict Groq/Gemini two-provider multi-model routing, zero silent switching, per-user preferences, and Sheets logging."""
+    import json
+    from google.genai.errors import APIError
+    import httpx
+    import jwt
+    from app.ai.groq_client import GroqProviderError
+    from app.services.google_sheets import clear_google_sheets_dedup_cache
+
+    clear_google_sheets_dedup_cache()
+    central_groq = "gsk_TwoProviderCentralGroqSecret1234"
+    central_gemini = "AIzaTwoProviderCentralGeminiSecret5678"
+    sheets_url = "https://script.google.com/macros/s/echo-two-prov/exec"
+    sheets_secret = "echo-two-prov-secret-321"
+
+    supa_token_u1 = jwt.encode(
+        {"sub": "supa-2p-u1", "session_id": "2p-sess-u1"},
+        "test-supabase-jwt-signing-secret-32chars",
+        algorithm="HS256",
+    )
+    supa_u1 = {
+        "id": "supa-2p-u1",
+        "email": "twoprov_u1@example.com",
+        "email_confirmed_at": "2026-12-14T11:00:00Z",
+        "app_metadata": {"provider": "google"},
+        "user_metadata": {"full_name": "TwoProv User One", "email_verified": True},
+    }
+
+    orig_get = httpx.AsyncClient.get
+    orig_post = httpx.AsyncClient.post
+    sheets_posts: list[dict] = []
+    routed_calls: list[tuple[str, str]] = []
+
+    async def mock_get(self, url, headers=None, **kwargs):
+        if str(url) != "https://example.supabase.co/auth/v1/user":
+            return await orig_get(self, url, headers=headers, **kwargs)
+        if (headers or {}).get("Authorization") == f"Bearer {supa_token_u1}":
+            return httpx.Response(200, json=supa_u1)
+        return httpx.Response(401, json={"message": "invalid"})
+
+    async def mock_post(self, url, **kwargs):
+        if str(url) != sheets_url:
+            return await orig_post(self, url, **kwargs)
+        payload = kwargs.get("json") or {}
+        sheets_posts.append(payload)
+        return httpx.Response(200, json={"ok": True, "status": "recorded"})
+
+    class _FakeGPart:
+        function_call = None
+
+        def __init__(self, text: str):
+            self.text = text
+
+    class _FakeGContent:
+        def __init__(self, text: str):
+            self.parts = [_FakeGPart(text)]
+
+    class _FakeGCandidate:
+        def __init__(self, text: str):
+            self.content = _FakeGContent(text)
+
+    class _FakeGChunk:
+        def __init__(self, text: str):
+            self.candidates = [_FakeGCandidate(text)]
+            self.usage_metadata = None
+            self.text = text
+
+    async def mock_groq_stream(**kwargs):
+        model_id = kwargs["model"]
+        routed_calls.append(("groq", model_id))
+        if model_id == "llama-3.3-70b-versatile":
+            raise GroqProviderError(
+                "Requested Groq model llama-3.3-70b-versatile temporarily decommissioned (HTTP 404).",
+                category="model_unavailable",
+                status_code=404,
+            )
+            yield  # pragma: no cover
+        yield {"type": "token", "text": f"Groq reply from {model_id}."}
+        yield {"type": "usage", "input_tokens": 9, "output_tokens": 7, "total_tokens": 16}
+
+    async def mock_gemini_stream(*_args, **kwargs):
+        model_id = kwargs["model"]
+        routed_calls.append(("gemini", model_id))
+        if model_id == "gemini-3.5-flash":
+            raise APIError(429, {"error": {"message": "Quota reached for gemini-3.5-flash"}})
+            yield  # pragma: no cover
+        yield _FakeGChunk(f"Gemini reply from {model_id}.")
+
+    env_patch = {
+        "GROQ_API_KEY": central_groq,
+        "GEMINI_API_KEY": central_gemini,
+        "SUPABASE_URL": "https://example.supabase.co",
+        "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test_key_only",
+        "GOOGLE_SHEETS_WEB_APP_URL": sheets_url,
+        "GOOGLE_SHEETS_SHARED_SECRET": sheets_secret,
+    }
+    try:
+        with patch.dict(os.environ, env_patch):
+            get_settings.cache_clear()
+            with (
+                patch.object(httpx.AsyncClient, "get", new=mock_get),
+                patch.object(httpx.AsyncClient, "post", new=mock_post),
+                patch(
+                    "app.ai.groq_client.GroqClientService.list_live_models",
+                    new=AsyncMock(
+                        return_value=[
+                            {"id": "llama-3.3-70b-versatile", "label": "llama-3.3-70b-versatile"},
+                            {"id": "openai/gpt-oss-120b", "label": "openai/gpt-oss-120b"},
+                            {"id": "llama-3.1-8b-instant", "label": "llama-3.1-8b-instant"},
+                        ]
+                    ),
+                ),
+                patch(
+                    "app.ai.client.GeminiClientService.list_live_chat_models",
+                    new=AsyncMock(
+                        return_value=[
+                            {"id": "gemini-3.6-flash", "label": "Gemini 3.6 Flash"},
+                            {"id": "gemini-3.5-flash", "label": "Gemini 3.5 Flash"},
+                            {"id": "gemini-4-carbon", "label": "Gemini 4 Carbon"},
+                        ]
+                    ),
+                ),
+                patch("app.ai.groq_client.GroqClientService.stream_chat", side_effect=mock_groq_stream),
+                patch("app.ai.client.GeminiClientService.stream_generate", side_effect=mock_gemini_stream),
+            ):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    ex1 = await client.post("/api/v1/auth/supabase-exchange", json={"access_token": supa_token_u1})
+                    assert ex1.status_code == 200
+                    tok_u1 = ex1.json()["access_token"]
+                    tok_u2 = await _register_user(client, "twoprov_u2@example.com", "twoprov_u2")
+                    h1 = {"Authorization": f"Bearer {tok_u1}"}
+                    h2 = {"Authorization": f"Bearer {tok_u2}"}
+
+                    # 1. Provider & valid model catalog (zero secret leakage)
+                    prov_u1 = await client.get("/api/v1/ai/providers", headers=h1)
+                    assert prov_u1.status_code == 200
+                    pj = prov_u1.json()
+                    assert pj["supported_providers"] == ["groq", "gemini"]
+                    groq_ids = [m["id"] for m in pj["providers"]["groq"]["models"]]
+                    gem_ids = [m["id"] for m in pj["providers"]["gemini"]["models"]]
+                    assert "openai/gpt-oss-120b" in groq_ids
+                    assert "llama-3.1-8b-instant" in groq_ids
+                    assert "gemini-4-carbon" in gem_ids
+                    assert "gemini-3.6-flash" in gem_ids
+                    assert central_groq not in prov_u1.text
+                    assert central_gemini not in prov_u1.text
+
+                    # 2. User 1 saves Groq + openai/gpt-oss-120b, then routes exact request
+                    p1_save = await client.patch(
+                        "/api/v1/settings",
+                        json={
+                            "ai_provider": "groq",
+                            "provider_mode": "manual",
+                            "preferred_groq_model": "openai/gpt-oss-120b",
+                        },
+                        headers=h1,
+                    )
+                    assert p1_save.status_code == 200
+                    c1 = await client.post(
+                        "/api/v1/chat",
+                        json={"content": "Use gpt-oss-120b", "provider": "groq", "model": "openai/gpt-oss-120b"},
+                        headers=h1,
+                    )
+                    assert c1.status_code == 200
+                    assert c1.json()["provider"] == "groq"
+                    assert c1.json()["model"] == "openai/gpt-oss-120b"
+                    assert routed_calls[-1] == ("groq", "openai/gpt-oss-120b")
+
+                    # 3. User 1 switches to Google Gemini + gemini-4-carbon and saves independent preference
+                    p1_gem = await client.patch(
+                        "/api/v1/settings",
+                        json={
+                            "ai_provider": "gemini",
+                            "provider_mode": "manual",
+                            "preferred_model": "gemini-4-carbon",
+                        },
+                        headers=h1,
+                    )
+                    assert p1_gem.status_code == 200
+                    c1_gem = await client.post(
+                        "/api/v1/chat",
+                        json={"content": "Use gemini-4-carbon", "provider": "gemini", "model": "gemini-4-carbon"},
+                        headers=h1,
+                    )
+                    assert c1_gem.status_code == 200
+                    assert c1_gem.json()["provider"] == "gemini"
+                    assert c1_gem.json()["model"] == "gemini-4-carbon"
+                    assert c1_gem.json().get("switched_from") is None
+                    assert routed_calls[-1] == ("gemini", "gemini-4-carbon")
+
+                    # 4. User 2 independently selects & saves Groq + llama-3.1-8b-instant
+                    await client.patch(
+                        "/api/v1/settings",
+                        json={
+                            "ai_provider": "groq",
+                            "provider_mode": "manual",
+                            "preferred_groq_model": "llama-3.1-8b-instant",
+                        },
+                        headers=h2,
+                    )
+                    # Verify both users restore their distinct preferences on return
+                    restored_u1 = (await client.get("/api/v1/ai/providers", headers=h1)).json()
+                    restored_u2 = (await client.get("/api/v1/ai/providers", headers=h2)).json()
+                    assert restored_u1["primary_provider"] == "gemini"
+                    assert restored_u1["providers"]["gemini"]["selected_model"] == "gemini-4-carbon"
+                    assert restored_u2["primary_provider"] == "groq"
+                    assert restored_u2["providers"]["groq"]["selected_model"] == "llama-3.1-8b-instant"
+
+                    # Verify saved preferences apply automatically WITHOUT passing provider/model on subsequent chats
+                    c1_restored = await client.post(
+                        "/api/v1/chat",
+                        json={"content": "Implicit restored User 1 Gemini chat"},
+                        headers=h1,
+                    )
+                    c2_restored = await client.post(
+                        "/api/v1/chat",
+                        json={"content": "Implicit restored User 2 Groq chat"},
+                        headers=h2,
+                    )
+                    assert c1_restored.status_code == 200
+                    assert c1_restored.json()["provider"] == "gemini"
+                    assert c1_restored.json()["model"] == "gemini-4-carbon"
+                    assert c2_restored.status_code == 200
+                    assert c2_restored.json()["provider"] == "groq"
+                    assert c2_restored.json()["model"] == "llama-3.1-8b-instant"
+
+                    c2 = await client.post(
+                        "/api/v1/chat",
+                        json={"content": "Use instant llama", "provider": "groq", "model": "llama-3.1-8b-instant"},
+                        headers=h2,
+                    )
+                    assert c2.status_code == 200
+                    assert c2.json()["provider"] == "groq"
+                    assert c2.json()["model"] == "llama-3.1-8b-instant"
+                    assert routed_calls[-1] == ("groq", "llama-3.1-8b-instant")
+
+                    # 5. Strict NO SILENT SWITCHING checks on errors & mismatches
+                    # 5a. Cross-provider mismatch (Groq provider with Gemini model) -> rejects cleanly, never calls Gemini
+                    calls_before_mismatch = len(routed_calls)
+                    err_mismatch = await client.post(
+                        "/api/v1/chat/stream",
+                        json={"content": "Bad pair", "provider": "groq", "model": "gemini-3.6-flash"},
+                        headers=h1,
+                    )
+                    assert err_mismatch.status_code == 200
+                    assert "event: error" in err_mismatch.text
+                    assert len(routed_calls) == calls_before_mismatch
+
+                    # 5b. Selected Gemini model hits 429 -> must NOT silently switch to gemini-3.6-flash or Groq!
+                    err_gem_429 = await client.post(
+                        "/api/v1/chat/stream",
+                        json={"content": "Trigger 429", "provider": "gemini", "model": "gemini-3.5-flash"},
+                        headers=h1,
+                    )
+                    assert err_gem_429.status_code == 200
+                    assert "event: error" in err_gem_429.text
+                    assert routed_calls[-1] == ("gemini", "gemini-3.5-flash")
+                    assert "rate limit" in err_gem_429.text.lower() or "quota" in err_gem_429.text.lower()
+
+                    # 5c. Selected Groq model hits 404 unavailable -> must NOT silently switch to another Groq model or Gemini!
+                    err_groq_404 = await client.post(
+                        "/api/v1/chat/stream",
+                        json={"content": "Trigger 404", "provider": "groq", "model": "llama-3.3-70b-versatile"},
+                        headers=h2,
+                    )
+                    assert err_groq_404.status_code == 200
+                    assert "event: error" in err_groq_404.text
+                    assert routed_calls[-1] == ("groq", "llama-3.3-70b-versatile")
+                    assert "unavailable" in err_groq_404.text.lower() or "decommissioned" in err_groq_404.text.lower()
+
+                    # 6. Verify Google Sheets logged actual provider+model & statuses under separate user identities
+                    chat_logs = [p for p in sheets_posts if p.get("action") == "record_chat"]
+                    completed_models = [(p["email"], p["AI_model"], p["status"]) for p in chat_logs]
+                    assert ("twoprov_u1@example.com", "groq:openai/gpt-oss-120b", "completed") in completed_models
+                    assert ("twoprov_u1@example.com", "gemini:gemini-4-carbon", "completed") in completed_models
+                    assert ("twoprov_u2@example.com", "groq:llama-3.1-8b-instant", "completed") in completed_models
+                    assert ("twoprov_u1@example.com", "gemini:gemini-3.5-flash", "error") in completed_models
+                    assert ("twoprov_u2@example.com", "groq:llama-3.3-70b-versatile", "error") in completed_models
+                    serialized_sheets = json.dumps(sheets_posts)
+                    assert central_groq not in serialized_sheets
+                    assert central_gemini not in serialized_sheets
+    finally:
+        clear_google_sheets_dedup_cache()
+        get_settings.cache_clear()

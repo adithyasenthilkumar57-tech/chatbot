@@ -61,18 +61,22 @@ class UserSettingsOut(BaseModel):
     gemini_key_configured: bool = False
     gemini_key_hint: str | None = None
     gemini_key_source: str = "none"
+    shared_ai_available: bool = False
+    shared_gemini_configured: bool = False
+    shared_groq_configured: bool = False
+    ai_access_ready: bool = False
     preferred_model: str | None = None
-    ai_provider: str = "gemini"
-    provider_mode: str = "auto"
-    fallback_provider: str = "groq"
-    provider_priority_json: list[str] = ["gemini", "groq", "ollama"]
+    ai_provider: str = "groq"
+    provider_mode: str = "manual"
+    fallback_provider: str = "none"
+    provider_priority_json: list[str] = ["groq", "gemini"]
     groq_key_configured: bool = False
     groq_key_hint: str | None = None
     groq_key_source: str = "none"
     preferred_groq_model: str | None = None
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str | None = None
-    auto_fallback_enabled: bool = True
+    auto_fallback_enabled: bool = False
     local_llm_base_url: str | None = None
     local_llm_model: str | None = None
     echo_mode: str = "auto"
@@ -129,6 +133,7 @@ class UserOut(BaseModel):
     username: str
     supabase_user_id: str | None = None
     is_active: bool
+    is_admin: bool = False
     created_at: datetime
     profile: UserProfileOut | None = None
     settings: UserSettingsOut | None = None

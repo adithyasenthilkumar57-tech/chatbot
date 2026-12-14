@@ -4,7 +4,6 @@ import React, { useEffect, useState } from "react";
 import Image from "next/image";
 import {
   CameraOff,
-  Cpu,
   Download,
   KeyRound,
   Moon,
@@ -72,26 +71,13 @@ function SettingsInner({
   const [freeTierNotice, setFreeTierNotice] = useState<string>(
     "Free API tiers are subject to provider rate limits and quotas. ECHO never enables paid billing or auto-upgrades to paid models."
   );
-  const [providerMode, setProviderMode] = useState<"auto" | "manual">(
-    settings?.provider_mode || "auto"
-  );
   const [aiProvider, setAiProvider] = useState<NonNullable<UserSettings["ai_provider"]>>(
-    settings?.ai_provider || "gemini"
-  );
-  const [fallbackProvider, setFallbackProvider] = useState<NonNullable<UserSettings["fallback_provider"]>>(
-    settings?.fallback_provider || "groq"
-  );
-  const [autoFallbackEnabled, setAutoFallbackEnabled] = useState<boolean>(
-    settings?.auto_fallback_enabled ?? true
+    settings?.ai_provider === "gemini" ? "gemini" : "groq"
   );
   const [preferredModel, setPreferredModel] = useState(settings?.preferred_model || "");
   const [preferredGroqModel, setPreferredGroqModel] = useState(
     settings?.preferred_groq_model || "llama-3.3-70b-versatile"
   );
-  const [ollamaBaseUrl, setOllamaBaseUrl] = useState(
-    settings?.ollama_base_url || "http://localhost:11434"
-  );
-  const [ollamaModel, setOllamaModel] = useState(settings?.ollama_model || "");
   const [echoMode, setEchoMode] = useState<NonNullable<UserSettings["echo_mode"]>>(
     settings?.echo_mode || "auto"
   );
@@ -111,10 +97,23 @@ function SettingsInner({
   const [groqTestMsg, setGroqTestMsg] = useState<string | null>(null);
   const [groqErrMsg, setGroqErrMsg] = useState<string | null>(null);
 
-  const [ollamaTestMsg, setOllamaTestMsg] = useState<string | null>(null);
   const [validateLive, setValidateLive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [adminOverview, setAdminOverview] = useState<{
+    shared_ai_available: boolean;
+    shared_gemini_configured: boolean;
+    shared_groq_configured: boolean;
+    default_gemini_model: string;
+    default_groq_model: string;
+    ai_provider_mode: string;
+    ai_primary_provider: string;
+    ai_fallback_provider: string;
+    ai_rate_limit_per_minute: number;
+    admin_emails_configured: number;
+  } | null>(null);
+
+  const isAdmin = Boolean(user?.is_admin);
 
   const loadProviders = () => {
     echoApi
@@ -124,6 +123,12 @@ function SettingsInner({
         setFreeTierNotice(res.free_tier_notice);
       })
       .catch(() => {});
+    if (isAdmin) {
+      echoApi
+        .getAdminProviderOverview()
+        .then(setAdminOverview)
+        .catch(() => setAdminOverview(null));
+    }
   };
 
   useEffect(() => {
@@ -136,10 +141,18 @@ function SettingsInner({
         setEchoModesList(modesRes.modes);
       })
       .catch(() => {});
+    if (isAdmin) {
+      echoApi
+        .getAdminProviderOverview()
+        .then((ov) => {
+          if (active) setAdminOverview(ov);
+        })
+        .catch(() => {});
+    }
     return () => {
       active = false;
     };
-  }, []);
+  }, [isAdmin]);
 
   const handleSaveProfileAndAi = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -151,15 +164,11 @@ function SettingsInner({
       await echoApi.updateSettings({
         preferred_model: preferredModel || null,
         ai_provider: aiProvider,
-        provider_mode: providerMode,
-        fallback_provider: fallbackProvider,
-        provider_priority_json: [aiProvider, fallbackProvider, "ollama"].filter(
-          (v, idx, arr) => v !== "none" && arr.indexOf(v) === idx
-        ),
+        provider_mode: "manual",
+        fallback_provider: "none",
+        provider_priority_json: ["groq", "gemini"],
         preferred_groq_model: preferredGroqModel || null,
-        ollama_base_url: ollamaBaseUrl.trim() || "http://localhost:11434",
-        ollama_model: ollamaModel || null,
-        auto_fallback_enabled: autoFallbackEnabled,
+        auto_fallback_enabled: false,
         echo_mode: echoMode,
         camera_privacy_locked: cameraPrivacyLocked,
       });
@@ -224,15 +233,22 @@ function SettingsInner({
 
   const geminiInfo = providers.gemini;
   const groqInfo = providers.groq;
-  const ollamaInfo = providers.ollama;
+  const sharedGeminiActive = Boolean(
+    settings?.shared_gemini_configured || geminiInfo?.key_source === "environment"
+  );
+  const sharedGroqActive = Boolean(
+    settings?.shared_groq_configured || groqInfo?.key_source === "environment"
+  );
+  const geminiReady = Boolean(settings?.gemini_key_configured || sharedGeminiActive);
+  const groqReady = Boolean(settings?.groq_key_configured || sharedGroqActive);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">AI Settings Dashboard &amp; Security Vault</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">AI Settings &amp; Workspace Preferences</h1>
           <p className="text-sm text-[var(--echo-fg-muted)]">
-            Configure Google Gemini, Groq Cloud, Local Ollama fallback, backend-encrypted keys, and privacy.
+            Centralized Groq &amp; Google Gemini provider status, personal model preferences, and workspace privacy.
           </p>
         </div>
         <Button size="sm" variant="secondary" onClick={loadProviders}>
@@ -240,219 +256,218 @@ function SettingsInner({
         </Button>
       </div>
 
-      {/* Strict Free-Tier Budget Banner */}
+      {/* Shared AI Service Banner */}
       <Card className="border-[var(--echo-border-strong)] bg-[var(--echo-bg-subtle)] p-4 text-xs text-[var(--echo-fg)] flex items-start gap-2.5">
         <Sparkles className="h-4 w-4 text-[var(--echo-accent)] shrink-0 mt-0.5" />
         <div>
-          <span className="font-semibold">Zero Unexpected Paid Upgrades: </span>
+          <span className="font-semibold">Shared Centralized AI Service: </span>
           {freeTierNotice}
         </div>
       </Card>
 
-      {/* Live Multi-Provider Status Cards */}
-      <div className="grid gap-4 md:grid-cols-3">
-        {/* Gemini Status & Key Vault */}
+      {/* Live Multi-Provider Status Cards (Groq & Google Gemini) */}
+      <div className="grid gap-4 md:grid-cols-2">
+        {/* Groq Primary Shared Provider Status */}
         <Card className="p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold">
               <KeyRound className="h-4 w-4 text-[var(--echo-accent)]" />
-              <span>Google Gemini API</span>
+              <span>Groq Cloud AI</span>
             </div>
-            <Badge tone={settings?.gemini_key_configured ? "success" : "warning"}>
-              {settings?.gemini_key_configured
-                ? `Configured (${settings.gemini_key_source})`
-                : "Not Configured"}
+            <Badge tone={groqReady ? "success" : "warning"}>
+              {sharedGroqActive
+                ? "Active · Primary (Shared)"
+                : groqReady
+                ? "Active · Primary"
+                : "Admin Setup Needed"}
             </Badge>
           </div>
-          <p className="text-[11px] text-[var(--echo-fg-muted)]">
-            Hint: <code>{settings?.gemini_key_hint || "None"}</code> (env <code>GEMINI_API_KEY</code> or Vault)
+          <p className="text-xs text-[var(--echo-fg-muted)] leading-relaxed">
+            {sharedGroqActive
+              ? "ECHO's default centralized Groq provider (llama-3.3-70b-versatile) is active. Every signed-in user can chat without personal API keys."
+              : groqReady
+              ? "Connected via backend-encrypted vault override."
+              : "Central backend GROQ_API_KEY is not configured yet. Please contact an administrator to activate ECHO."}
           </p>
-          <form onSubmit={handleSaveGeminiKey} className="space-y-2">
-            <Input
-              type="password"
-              value={geminiKeyInput}
-              onChange={(e) => setGeminiKeyInput(e.target.value)}
-              placeholder="Paste GEMINI_API_KEY..."
-              required
-            />
-            <div className="flex flex-wrap gap-1.5">
-              <Button size="sm" type="submit">Save Key</Button>
-              <Button
-                size="sm"
-                type="button"
-                variant="secondary"
-                onClick={async () => {
-                  setGeminiTestMsg("Testing Gemini API...");
-                  setGeminiErrMsg(null);
-                  try {
-                    const r = await echoApi.testAiConnection("gemini");
-                    if (r.connected) setGeminiTestMsg(`Connected! ${r.models?.length ?? 0} models reachable.`);
-                    else {
-                      setGeminiTestMsg(null);
-                      setGeminiErrMsg(r.error || "Gemini connection failed.");
-                    }
-                  } catch (err) {
-                    setGeminiTestMsg(null);
-                    setGeminiErrMsg(err instanceof Error ? err.message : "Gemini test failed.");
-                  }
-                }}
-              >
-                Test Connection
-              </Button>
-              {settings?.gemini_key_source === "user" && (
+          {isAdmin && (
+            <div className="space-y-2 border-t border-[var(--echo-border)] pt-3">
+              <div className="text-[11px] font-medium text-[var(--echo-fg)]">
+                Administrator Management
+              </div>
+              <div className="flex flex-wrap gap-1.5">
                 <Button
                   size="sm"
                   type="button"
-                  variant="danger"
+                  variant="secondary"
                   onClick={async () => {
-                    setGeminiErrMsg(null);
-                    try {
-                      await echoApi.clearGeminiKey();
-                      await refreshAll();
-                      loadProviders();
-                    } catch (err) {
-                      setGeminiErrMsg(err instanceof Error ? err.message : "Could not remove Gemini key.");
-                    }
-                  }}
-                >
-                  Remove
-                </Button>
-              )}
-            </div>
-          </form>
-          {geminiTestMsg && <p className="text-[11px] text-[var(--echo-success)]">{geminiTestMsg}</p>}
-          {geminiErrMsg && <p className="text-[11px] text-[var(--echo-danger)]">{geminiErrMsg}</p>}
-        </Card>
-
-        {/* Groq Status & Key Vault */}
-        <Card className="p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-semibold">
-              <KeyRound className="h-4 w-4 text-[var(--echo-accent)]" />
-              <span>Groq Cloud API</span>
-            </div>
-            <Badge tone={settings?.groq_key_configured ? "success" : "warning"}>
-              {settings?.groq_key_configured
-                ? `Configured (${settings.groq_key_source})`
-                : "Needs GROQ_API_KEY"}
-            </Badge>
-          </div>
-          <p className="text-[11px] text-[var(--echo-fg-muted)]">
-            Hint: <code>{settings?.groq_key_hint || "None"}</code> (env <code>GROQ_API_KEY</code> or Vault)
-          </p>
-          <form onSubmit={handleSaveGroqKey} className="space-y-2">
-            <Input
-              type="password"
-              value={groqKeyInput}
-              onChange={(e) => setGroqKeyInput(e.target.value)}
-              placeholder="Paste GROQ_API_KEY (never paste into chat)..."
-              required
-            />
-            <div className="flex flex-wrap gap-1.5">
-              <Button size="sm" type="submit">Save Key</Button>
-              <Button
-                size="sm"
-                type="button"
-                variant="secondary"
-                onClick={async () => {
-                  setGroqTestMsg("Testing Groq API...");
-                  setGroqErrMsg(null);
-                  try {
-                    const r = await echoApi.testAiConnection("groq");
-                    if (r.connected) setGroqTestMsg(`Connected! Live catalogue: ${r.models?.length ?? 0} models.`);
-                    else {
-                      setGroqTestMsg(null);
-                      setGroqErrMsg(r.error || "Groq connection failed.");
-                    }
-                  } catch (err) {
-                    setGroqTestMsg(null);
-                    setGroqErrMsg(err instanceof Error ? err.message : "Groq connection test failed.");
-                  }
-                }}
-              >
-                Test Connection
-              </Button>
-              {settings?.groq_key_source === "user" && (
-                <Button
-                  size="sm"
-                  type="button"
-                  variant="danger"
-                  onClick={async () => {
+                    setGroqTestMsg("Testing central Groq provider...");
                     setGroqErrMsg(null);
                     try {
-                      await echoApi.clearGroqKey();
-                      await refreshAll();
-                      loadProviders();
+                      const r = await echoApi.adminTestConnection("groq");
+                      if (r.connected) {
+                        setGroqTestMsg(`Central Groq connected (${r.models?.length ?? 0} models reachable).`);
+                      } else {
+                        setGroqTestMsg(null);
+                        setGroqErrMsg(r.error || "Central Groq connection failed.");
+                      }
                     } catch (err) {
-                      setGroqErrMsg(err instanceof Error ? err.message : "Could not remove Groq key.");
+                      setGroqTestMsg(null);
+                      setGroqErrMsg(err instanceof Error ? err.message : "Groq connection test failed.");
                     }
                   }}
                 >
-                  Remove
+                  Test Server Connection
                 </Button>
-              )}
+              </div>
+              <form onSubmit={handleSaveGroqKey} className="space-y-2 pt-1">
+                <Input
+                  type="password"
+                  value={groqKeyInput}
+                  onChange={(e) => setGroqKeyInput(e.target.value)}
+                  placeholder="Optional admin override Groq key..."
+                  required
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  <Button size="sm" type="submit">Save Override Key</Button>
+                  {settings?.groq_key_source === "user" && (
+                    <Button
+                      size="sm"
+                      type="button"
+                      variant="danger"
+                      onClick={async () => {
+                        setGroqErrMsg(null);
+                        try {
+                          await echoApi.clearGroqKey();
+                          await refreshAll();
+                          loadProviders();
+                        } catch (err) {
+                          setGroqErrMsg(err instanceof Error ? err.message : "Could not remove Groq override key.");
+                        }
+                      }}
+                    >
+                      Remove Override
+                    </Button>
+                  )}
+                </div>
+              </form>
             </div>
-          </form>
+          )}
           {groqTestMsg && <p className="text-[11px] text-[var(--echo-success)]">{groqTestMsg}</p>}
           {groqErrMsg && <p className="text-[11px] text-[var(--echo-danger)]">{groqErrMsg}</p>}
         </Card>
 
-        {/* Local Ollama Card */}
+        {/* Gemini Optional Shared Fallback Status */}
         <Card className="p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold">
-              <Cpu className="h-4 w-4 text-emerald-400" />
-              <span>Local Ollama</span>
+              <KeyRound className="h-4 w-4 text-[var(--echo-accent)]" />
+              <span>Google Gemini AI</span>
             </div>
-            <Badge tone={ollamaInfo?.connected ? "success" : "default"}>
-              {ollamaInfo?.connected ? `${ollamaInfo.models?.length ?? 0} Models Ready` : "Offline / Not Running"}
+            <Badge tone={geminiReady ? "success" : "warning"}>
+              {sharedGeminiActive
+                ? "Active (Shared)"
+                : geminiReady
+                ? "Active"
+                : "Admin Setup Needed"}
             </Badge>
           </div>
-          <p className="text-[11px] text-[var(--echo-fg-muted)]">
-            Zero-cost offline fallback via <code>OLLAMA_BASE_URL</code>. Only activates when running locally.
+          <p className="text-xs text-[var(--echo-fg-muted)] leading-relaxed">
+            {sharedGeminiActive
+              ? "ECHO's centralized Google Gemini provider is active. Users can select Gemini models directly in Chat without personal API keys."
+              : geminiReady
+              ? "Connected via backend-encrypted vault override."
+              : "Central backend GEMINI_API_KEY is not configured yet. Please contact an administrator."}
           </p>
-          <Input
-            value={ollamaBaseUrl}
-            onChange={(e) => setOllamaBaseUrl(e.target.value)}
-            placeholder="http://localhost:11434"
-          />
-          <Button
-            size="sm"
-            type="button"
-            variant="secondary"
-            onClick={async () => {
-              setOllamaTestMsg("Detecting Ollama...");
-              try {
-                const r = await echoApi.testAiConnection("ollama", ollamaBaseUrl);
-                setOllamaTestMsg(
-                  r.connected
-                    ? `Running! Found: ${(r.models || []).slice(0, 4).join(", ") || "no models pulled yet"}`
-                    : r.error || "Ollama not reachable locally."
-                );
-                loadProviders();
-              } catch (err) {
-                setOllamaTestMsg(err instanceof Error ? err.message : "Could not probe Ollama.");
-              }
-            }}
-          >
-            Test Local Ollama
-          </Button>
-          {(ollamaTestMsg || ollamaInfo?.last_error) && (
-            <p className={`text-[11px] ${ollamaInfo?.connected ? "text-[var(--echo-success)]" : "text-[var(--echo-fg-muted)]"}`}>
-              {ollamaTestMsg || ollamaInfo?.last_error}
-            </p>
+          {isAdmin && (
+            <div className="space-y-2 border-t border-[var(--echo-border)] pt-3">
+              <div className="text-[11px] font-medium text-[var(--echo-fg)]">
+                Administrator Management
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                  onClick={async () => {
+                    setGeminiTestMsg("Testing central Gemini provider...");
+                    setGeminiErrMsg(null);
+                    try {
+                      const r = await echoApi.adminTestConnection("gemini");
+                      if (r.connected) {
+                        setGeminiTestMsg(
+                          `Central Gemini connected (${r.available_models_sample?.length ?? 0} models reachable).`
+                        );
+                      } else {
+                        setGeminiTestMsg(null);
+                        setGeminiErrMsg(r.error || "Central Gemini connection failed.");
+                      }
+                    } catch (err) {
+                      setGeminiTestMsg(null);
+                      setGeminiErrMsg(err instanceof Error ? err.message : "Gemini test failed.");
+                    }
+                  }}
+                >
+                  Test Server Connection
+                </Button>
+              </div>
+              <form onSubmit={handleSaveGeminiKey} className="space-y-2 pt-1">
+                <Input
+                  type="password"
+                  value={geminiKeyInput}
+                  onChange={(e) => setGeminiKeyInput(e.target.value)}
+                  placeholder="Optional admin override Gemini key..."
+                  required
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  <Button size="sm" type="submit">Save Override Key</Button>
+                  {settings?.gemini_key_source === "user" && (
+                    <Button
+                      size="sm"
+                      type="button"
+                      variant="danger"
+                      onClick={async () => {
+                        setGeminiErrMsg(null);
+                        try {
+                          await echoApi.clearGeminiKey();
+                          await refreshAll();
+                          loadProviders();
+                        } catch (err) {
+                          setGeminiErrMsg(err instanceof Error ? err.message : "Could not remove override key.");
+                        }
+                      }}
+                    >
+                      Remove Override
+                    </Button>
+                  )}
+                </div>
+              </form>
+            </div>
           )}
+          {geminiTestMsg && <p className="text-[11px] text-[var(--echo-success)]">{geminiTestMsg}</p>}
+          {geminiErrMsg && <p className="text-[11px] text-[var(--echo-danger)]">{geminiErrMsg}</p>}
         </Card>
       </div>
 
-      <label className="flex items-center gap-2 text-xs text-[var(--echo-fg-muted)] cursor-pointer">
-        <input
-          type="checkbox"
-          checked={validateLive}
-          onChange={(e) => setValidateLive(e.target.checked)}
-        />
-        Validate new API keys against live Gemini / Groq APIs before saving
-      </label>
+      {isAdmin && (
+        <div className="space-y-2 rounded-lg border border-[var(--echo-border)] bg-[var(--echo-bg-subtle)] p-3.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="flex items-center gap-2 text-[var(--echo-fg-muted)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={validateLive}
+                onChange={(e) => setValidateLive(e.target.checked)}
+              />
+              Validate administrator override keys against live Gemini / Groq APIs before saving
+            </label>
+            {adminOverview && (
+              <span className="text-[11px] text-[var(--echo-fg-muted)]">
+                Server Rate Limit: {adminOverview.ai_rate_limit_per_minute} AI req/min/user · Default Model:{" "}
+                <code>{adminOverview.default_gemini_model}</code>
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* AI Provider Routing, Models, Modes & Profile */}
       <Card className="p-6 space-y-5">
@@ -499,19 +514,7 @@ function SettingsInner({
 
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-1.5">
-              <label className="text-xs text-[var(--echo-fg-muted)]">Provider Switching Mode</label>
-              <select
-                value={providerMode}
-                onChange={(e) => setProviderMode(e.target.value as "auto" | "manual")}
-                className="h-10 w-full rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-sm"
-              >
-                <option value="auto">Automatic Failover (Recommended)</option>
-                <option value="manual">Manual Provider Only</option>
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs text-[var(--echo-fg-muted)]">Primary AI Provider</label>
+              <label className="text-xs text-[var(--echo-fg-muted)]">Selected AI Provider</label>
               <select
                 value={aiProvider}
                 onChange={(e) =>
@@ -519,50 +522,13 @@ function SettingsInner({
                 }
                 className="h-10 w-full rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-sm"
               >
-                <option value="gemini">Google Gemini API</option>
-                <option value="groq">Groq Cloud API</option>
-                <option value="ollama">Local Ollama</option>
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs text-[var(--echo-fg-muted)]">Backup Provider</label>
-              <select
-                value={fallbackProvider}
-                onChange={(e) =>
-                  setFallbackProvider(
-                    e.target.value as NonNullable<UserSettings["fallback_provider"]>
-                  )
-                }
-                className="h-10 w-full rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-sm"
-              >
                 <option value="groq">Groq Cloud API</option>
                 <option value="gemini">Google Gemini API</option>
-                <option value="ollama">Local Ollama</option>
-                <option value="none">None</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <label className="text-xs text-[var(--echo-fg-muted)]">Default Gemini Model</label>
-              <select
-                value={preferredModel}
-                onChange={(e) => setPreferredModel(e.target.value)}
-                className="h-10 w-full rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-xs"
-              >
-                <option value="">System Default (.env)</option>
-                {(geminiInfo?.models || []).map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
               </select>
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs text-[var(--echo-fg-muted)]">Default Groq Model</label>
+              <label className="text-xs text-[var(--echo-fg-muted)]">Preferred Groq Model</label>
               <select
                 value={preferredGroqModel}
                 onChange={(e) => setPreferredGroqModel(e.target.value)}
@@ -580,14 +546,14 @@ function SettingsInner({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs text-[var(--echo-fg-muted)]">Default Ollama Model</label>
+              <label className="text-xs text-[var(--echo-fg-muted)]">Preferred Gemini Model</label>
               <select
-                value={ollamaModel}
-                onChange={(e) => setOllamaModel(e.target.value)}
+                value={preferredModel}
+                onChange={(e) => setPreferredModel(e.target.value)}
                 className="h-10 w-full rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-xs"
               >
-                <option value="">First Installed Model</option>
-                {(ollamaInfo?.models || []).map((m) => (
+                <option value="">System Default (.env)</option>
+                {(geminiInfo?.models || []).map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.label}
                   </option>
@@ -643,15 +609,6 @@ function SettingsInner({
           </div>
 
           <div className="space-y-2">
-            <label className="flex items-center justify-between rounded-xl border border-[var(--echo-border)] px-3.5 py-2.5 text-xs cursor-pointer">
-              <span>Automatic Fallback on Quota / Rate Limit / Temporary Server Failure</span>
-              <input
-                type="checkbox"
-                checked={autoFallbackEnabled}
-                onChange={(e) => setAutoFallbackEnabled(e.target.checked)}
-                className="accent-[var(--echo-accent)]"
-              />
-            </label>
             <label className="flex items-center justify-between rounded-md border border-[var(--echo-border)] px-3.5 py-2.5 text-xs cursor-pointer">
               <span className="flex items-center gap-2">
                 <CameraOff className="h-4 w-4 text-[var(--echo-success)]" />
