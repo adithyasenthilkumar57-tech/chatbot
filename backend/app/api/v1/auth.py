@@ -30,6 +30,11 @@ from app.schemas.all import (
     UserSettingsOut,
 )
 from app.services.audit import record_audit
+from app.services.google_sheets import (
+    build_login_event_id,
+    extract_supabase_session_hint,
+    record_login_to_google_sheets,
+)
 from app.services.seed import bootstrap_user_defaults
 from app.services.supabase_auth import (
     resolve_or_provision_supabase_user,
@@ -147,7 +152,14 @@ async def register(
     await db.refresh(user)
     token = create_access_token(user.id, {"username": user.username})
     _set_auth_cookie(response, request, token)
-    return AuthResponse(access_token=token, user=await _build_user_out(db, user))
+    user_out = await _build_user_out(db, user)
+    await _log_auth_to_google_sheets(
+        user,
+        user_out,
+        provider="email",
+        event_type="register",
+    )
+    return AuthResponse(access_token=token, user=user_out)
 
 
 @router.post("/login", response_model=AuthResponse)
@@ -192,7 +204,14 @@ async def login(
 
     token = create_access_token(user.id, {"username": user.username})
     _set_auth_cookie(response, request, token)
-    return AuthResponse(access_token=token, user=await _build_user_out(db, user))
+    user_out = await _build_user_out(db, user)
+    await _log_auth_to_google_sheets(
+        user,
+        user_out,
+        provider="email",
+        event_type="login",
+    )
+    return AuthResponse(access_token=token, user=user_out)
 
 
 @router.post("/local-workspace", response_model=AuthResponse)
@@ -244,6 +263,36 @@ async def local_workspace_session(
     return AuthResponse(access_token=token, user=await _build_user_out(db, user))
 
 
+async def _log_auth_to_google_sheets(
+    user: User,
+    user_out: UserOut,
+    *,
+    provider: str,
+    event_type: str,
+    session_hint: str | None = None,
+) -> None:
+    """Safely record verified user & login activity to Google Sheets without interrupting auth."""
+    display_name = (user_out.profile.display_name if user_out.profile else None) or user.username
+    dedup_scope = "supabase_session" if session_hint else event_type
+    try:
+        await record_login_to_google_sheets(
+            supabase_user_id=user.supabase_user_id,
+            echo_user_id=user.id,
+            email=user.email,
+            name=display_name,
+            provider=provider,
+            created_at=user.created_at,
+            event_type=event_type,
+            event_id=build_login_event_id(
+                user_id=user.supabase_user_id or user.id,
+                event_type=dedup_scope,
+                session_hint=session_hint,
+            ),
+        )
+    except Exception:
+        pass
+
+
 @router.post("/supabase-exchange", response_model=AuthResponse)
 async def supabase_exchange(
     payload: SupabaseExchangeRequest,
@@ -262,10 +311,11 @@ async def supabase_exchange(
             detail="Supabase authentication is not configured on the backend.",
         )
 
+    raw_supa_token = payload.access_token.strip()
     supa_user = await _verify_supabase_access_token(
-        payload.access_token.strip(), supabase_url, supabase_key
+        raw_supa_token, supabase_url, supabase_key
     )
-    user, _, _ = await resolve_or_provision_supabase_user(
+    user, created_new, supa_provider = await resolve_or_provision_supabase_user(
         db,
         supa_user,
         client_ip=request.client.host if request.client else None,
@@ -279,7 +329,17 @@ async def supabase_exchange(
         },
     )
     _set_auth_cookie(response, request, token)
-    return AuthResponse(access_token=token, user=await _build_user_out(db, user))
+    user_out = await _build_user_out(db, user)
+    provider_label = (supa_provider or "supabase").strip().lower()
+    event_type = f"{provider_label}_signup" if created_new else f"{provider_label}_login"
+    await _log_auth_to_google_sheets(
+        user,
+        user_out,
+        provider=provider_label,
+        event_type=event_type,
+        session_hint=extract_supabase_session_hint(raw_supa_token),
+    )
+    return AuthResponse(access_token=token, user=user_out)
 
 
 @router.post("/logout")

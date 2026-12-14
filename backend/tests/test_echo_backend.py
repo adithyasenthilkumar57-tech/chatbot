@@ -26,6 +26,8 @@ os.environ["ECHO_ENCRYPTION_KEY"] = "test-encryption-key-at-least-32-chars"
 os.environ["SUPABASE_URL"] = ""
 os.environ["SUPABASE_PUBLISHABLE_KEY"] = ""
 os.environ["SUPABASE_ANON_KEY"] = ""
+os.environ["GOOGLE_SHEETS_WEB_APP_URL"] = ""
+os.environ["GOOGLE_SHEETS_SHARED_SECRET"] = ""
 
 from app.core.config import get_settings  # noqa: E402
 get_settings.cache_clear()
@@ -1526,3 +1528,482 @@ async def test_supabase_deps_recovery_chat_computer_and_security():
 
 
 
+
+
+@pytest.mark.asyncio
+async def test_google_sheets_code_gs_schema_and_security():
+    """Verify Apps Script Code.gs defines required tabs, exact columns, secret auth, and protections."""
+    code_gs_path = BACKEND_DIR.parent / "google-apps-script" / "Code.gs"
+    assert code_gs_path.exists()
+    source = code_gs_path.read_text(encoding="utf-8")
+
+    # Required tab schemas & columns
+    for col in [
+        '"supabase_user_id"',
+        '"email"',
+        '"name"',
+        '"provider"',
+        '"created_at"',
+        '"last_login"',
+        '"event_id"',
+        '"timestamp"',
+        '"event_type"',
+        '"conversation_id"',
+        '"question"',
+        '"answer"',
+        '"AI_model"',
+        '"status"',
+    ]:
+        assert col in source
+
+    assert "Users:" in source
+    assert "LoginEvents:" in source
+    assert "ChatHistory:" in source
+    assert "PropertiesService.getScriptProperties().getProperty" in source
+    assert "GOOGLE_SHEETS_SHARED_SECRET" in source
+    assert "constantTimeEqual_" in source
+    assert "LockService.getScriptLock()" in source
+    assert "hasDuplicateEventId_" in source
+    assert "sanitizeCell_" in source
+
+
+@pytest.mark.asyncio
+async def test_google_sheets_config_placeholders_and_credential_scrubbing():
+    """Ensure placeholder config stays disabled and sensitive credentials are redacted before Sheets POST."""
+    from app.services.google_sheets import _scrub_sensitive_text
+
+    env_patch = {
+        "GOOGLE_SHEETS_WEB_APP_URL": "https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec",
+        "GOOGLE_SHEETS_SHARED_SECRET": "your_google_sheets_shared_secret_here",
+    }
+    try:
+        with patch.dict(os.environ, env_patch):
+            get_settings.cache_clear()
+            cfg = get_settings()
+            assert cfg.active_google_sheets_url is None
+            assert cfg.active_google_sheets_secret is None
+            assert cfg.is_google_sheets_logging_enabled is False
+    finally:
+        get_settings.cache_clear()
+
+    raw = (
+        "gemini=AIzaFakeKey1234567890123456789012 "
+        "aq=AQ.FakeSecretKey1234567890123456789012 "
+        "supa=sb_secret_abcdef1234567890 "
+        "jwt=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjMifQ.signaturepart1234 "
+        "password=MySuperSecretPassword! oauth_token=ya29.secret_oauth_token"
+    )
+    scrubbed = _scrub_sensitive_text(raw)
+    assert "AIzaFakeKey" not in scrubbed
+    assert "AQ.FakeSecretKey" not in scrubbed
+    assert "sb_secret_abcdef" not in scrubbed
+    assert "eyJhbGciOiJIUzI1NiI" not in scrubbed
+    assert "MySuperSecretPassword!" not in scrubbed
+    assert "ya29.secret_oauth_token" not in scrubbed
+
+
+@pytest.mark.asyncio
+async def test_google_sheets_google_oauth_login_and_duplicate_prevention():
+    """Verify Google OAuth login upserts Users, logs LoginEvents once per session, and separates users."""
+    import json
+    import httpx
+    import jwt
+    from app.services.google_sheets import clear_google_sheets_dedup_cache
+
+    clear_google_sheets_dedup_cache()
+    sheets_url = "https://script.google.com/macros/s/echo-test-deploy/exec"
+    sheets_secret = "echo-test-shared-secret-999"
+
+    token_u1_s1 = jwt.encode(
+        {"sub": "supa-gs-user-1", "session_id": "supa-session-alpha"},
+        "test-supabase-jwt-signing-secret-32chars",
+        algorithm="HS256",
+    )
+    token_u1_s2 = jwt.encode(
+        {"sub": "supa-gs-user-1", "session_id": "supa-session-beta"},
+        "test-supabase-jwt-signing-secret-32chars",
+        algorithm="HS256",
+    )
+    token_u2_s1 = jwt.encode(
+        {"sub": "supa-gs-user-2", "session_id": "supa-session-gamma"},
+        "test-supabase-jwt-signing-secret-32chars",
+        algorithm="HS256",
+    )
+
+    supa_u1 = {
+        "id": "supa-gs-user-1",
+        "email": "Alice.Sheets@example.com",
+        "email_confirmed_at": "2026-12-13T10:00:00Z",
+        "app_metadata": {"provider": "google"},
+        "user_metadata": {"full_name": "Alice Sheets", "email_verified": True},
+    }
+    supa_u2 = {
+        "id": "supa-gs-user-2",
+        "email": "Bob.Sheets@example.com",
+        "email_confirmed_at": "2026-12-13T10:05:00Z",
+        "app_metadata": {"provider": "google"},
+        "user_metadata": {"full_name": "Bob Sheets", "email_verified": True},
+    }
+
+    orig_get = httpx.AsyncClient.get
+    orig_post = httpx.AsyncClient.post
+    captured_posts: list[dict] = []
+
+    async def mock_get(self, url, headers=None, **kwargs):
+        if str(url) != "https://example.supabase.co/auth/v1/user":
+            return await orig_get(self, url, headers=headers, **kwargs)
+        bearer = (headers or {}).get("Authorization", "")
+        if bearer in {f"Bearer {token_u1_s1}", f"Bearer {token_u1_s2}"}:
+            return httpx.Response(200, json=supa_u1)
+        if bearer == f"Bearer {token_u2_s1}":
+            return httpx.Response(200, json=supa_u2)
+        return httpx.Response(401, json={"message": "invalid"})
+
+    async def mock_post(self, url, **kwargs):
+        if str(url) != sheets_url:
+            return await orig_post(self, url, **kwargs)
+        payload = kwargs.get("json") or {}
+        captured_posts.append(payload)
+        return httpx.Response(
+            200,
+            json={"ok": True, "action": payload.get("action"), "status": "recorded"},
+        )
+
+    env_patch = {
+        "SUPABASE_URL": "https://example.supabase.co",
+        "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test_key_only",
+        "GOOGLE_SHEETS_WEB_APP_URL": sheets_url,
+        "GOOGLE_SHEETS_SHARED_SECRET": sheets_secret,
+    }
+    try:
+        with patch.dict(os.environ, env_patch):
+            get_settings.cache_clear()
+            with (
+                patch.object(httpx.AsyncClient, "get", new=mock_get),
+                patch.object(httpx.AsyncClient, "post", new=mock_post),
+            ):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    r1 = await client.post(
+                        "/api/v1/auth/supabase-exchange",
+                        json={"access_token": token_u1_s1},
+                    )
+                    assert r1.status_code == 200
+                    assert len(captured_posts) == 1
+
+                    first_payload = captured_posts[0]
+                    assert first_payload["action"] == "record_login"
+                    assert first_payload["secret"] == sheets_secret
+                    assert first_payload["user"]["supabase_user_id"] == "supa-gs-user-1"
+                    assert first_payload["user"]["email"] == "alice.sheets@example.com"
+                    assert first_payload["user"]["name"] == "Alice Sheets"
+                    assert first_payload["user"]["provider"] == "google"
+                    assert first_payload["user"]["created_at"]
+                    assert first_payload["user"]["last_login"]
+
+                    ev1 = first_payload["login_event"]
+                    assert ev1["event_id"].startswith("login_")
+                    assert ev1["supabase_user_id"] == "supa-gs-user-1"
+                    assert ev1["email"] == "alice.sheets@example.com"
+                    assert ev1["event_type"] == "google_signup"
+
+                    # Ensure no auth tokens or secrets are forwarded in logged fields
+                    serialized = json.dumps({k: v for k, v in first_payload.items() if k != "secret"})
+                    assert token_u1_s1 not in serialized
+                    assert r1.json()["access_token"] not in serialized
+
+                    # Page reload / re-exchange for SAME Supabase session must NOT duplicate POST
+                    r1_repeat = await client.post(
+                        "/api/v1/auth/supabase-exchange",
+                        json={"access_token": token_u1_s1},
+                    )
+                    assert r1_repeat.status_code == 200
+                    assert len(captured_posts) == 1
+
+                    # Separate login session records a new LoginEvents row with google_login
+                    r1_new_sess = await client.post(
+                        "/api/v1/auth/supabase-exchange",
+                        json={"access_token": token_u1_s2},
+                    )
+                    assert r1_new_sess.status_code == 200
+                    assert len(captured_posts) == 2
+                    assert captured_posts[1]["login_event"]["event_type"] == "google_login"
+                    assert captured_posts[1]["login_event"]["event_id"] != ev1["event_id"]
+
+                    # Second user records cleanly under their own identity
+                    r2 = await client.post(
+                        "/api/v1/auth/supabase-exchange",
+                        json={"access_token": token_u2_s1},
+                    )
+                    assert r2.status_code == 200
+                    assert len(captured_posts) == 3
+                    p2 = captured_posts[2]
+                    assert p2["user"]["supabase_user_id"] == "supa-gs-user-2"
+                    assert p2["user"]["email"] == "bob.sheets@example.com"
+                    assert p2["user"]["name"] == "Bob Sheets"
+                    assert p2["login_event"]["supabase_user_id"] == "supa-gs-user-2"
+    finally:
+        clear_google_sheets_dedup_cache()
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_google_sheets_chat_stream_and_multiuser_isolation():
+    """Verify completed streamed Q&A exchanges log once with verified identity, actual model, and dedup."""
+    import json
+    import httpx
+    import jwt
+    from app.services.google_sheets import (
+        clear_google_sheets_dedup_cache,
+        record_chat_to_google_sheets,
+    )
+
+    clear_google_sheets_dedup_cache()
+    sheets_url = "https://script.google.com/macros/s/echo-test-chat/exec"
+    sheets_secret = "echo-test-chat-secret-888"
+
+    token_u1 = jwt.encode(
+        {"sub": "supa-chat-user-1", "session_id": "chat-sess-u1"},
+        "test-supabase-jwt-signing-secret-32chars",
+        algorithm="HS256",
+    )
+    token_u2 = jwt.encode(
+        {"sub": "supa-chat-user-2", "session_id": "chat-sess-u2"},
+        "test-supabase-jwt-signing-secret-32chars",
+        algorithm="HS256",
+    )
+    supa_u1 = {
+        "id": "supa-chat-user-1",
+        "email": "chat1@example.com",
+        "email_confirmed_at": "2026-12-13T11:00:00Z",
+        "app_metadata": {"provider": "google"},
+        "user_metadata": {"full_name": "Chat One", "email_verified": True},
+    }
+    supa_u2 = {
+        "id": "supa-chat-user-2",
+        "email": "chat2@example.com",
+        "email_confirmed_at": "2026-12-13T11:01:00Z",
+        "app_metadata": {"provider": "google"},
+        "user_metadata": {"full_name": "Chat Two", "email_verified": True},
+    }
+
+    orig_get = httpx.AsyncClient.get
+    orig_post = httpx.AsyncClient.post
+    captured_posts: list[dict] = []
+
+    async def mock_get(self, url, headers=None, **kwargs):
+        if str(url) != "https://example.supabase.co/auth/v1/user":
+            return await orig_get(self, url, headers=headers, **kwargs)
+        bearer = (headers or {}).get("Authorization", "")
+        if bearer == f"Bearer {token_u1}":
+            return httpx.Response(200, json=supa_u1)
+        if bearer == f"Bearer {token_u2}":
+            return httpx.Response(200, json=supa_u2)
+        return httpx.Response(401, json={"message": "invalid"})
+
+    async def mock_post(self, url, **kwargs):
+        if str(url) != sheets_url:
+            return await orig_post(self, url, **kwargs)
+        payload = kwargs.get("json") or {}
+        captured_posts.append(payload)
+        return httpx.Response(200, json={"ok": True, "status": "recorded"})
+
+    class _FakePart:
+        function_call = None
+
+        def __init__(self, text: str):
+            self.text = text
+
+    class _FakeContent:
+        def __init__(self, text: str):
+            self.parts = [_FakePart(text)]
+
+    class _FakeCandidate:
+        def __init__(self, text: str):
+            self.content = _FakeContent(text)
+
+    class _FakeUsage:
+        prompt_token_count = 12
+        candidates_token_count = 8
+        total_token_count = 20
+
+    class _FakeChunk:
+        def __init__(self, text: str):
+            self.candidates = [_FakeCandidate(text)]
+            self.usage_metadata = _FakeUsage()
+            self.text = text
+
+    async def _fake_stream_u1(*_args, **_kwargs):
+        yield _FakeChunk("First chunk ")
+        yield _FakeChunk("completed reply.")
+
+    env_patch = {
+        "SUPABASE_URL": "https://example.supabase.co",
+        "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test_key_only",
+        "GEMINI_API_KEY": "AIzaMockGlobalGeminiKeyForSheetsTest12345",
+        "GOOGLE_SHEETS_WEB_APP_URL": sheets_url,
+        "GOOGLE_SHEETS_SHARED_SECRET": sheets_secret,
+    }
+    try:
+        with patch.dict(os.environ, env_patch):
+            get_settings.cache_clear()
+            with (
+                patch.object(httpx.AsyncClient, "get", new=mock_get),
+                patch.object(httpx.AsyncClient, "post", new=mock_post),
+                patch("app.ai.client.GeminiClientService.stream_generate", side_effect=_fake_stream_u1),
+            ):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    ex1 = await client.post("/api/v1/auth/supabase-exchange", json={"access_token": token_u1})
+                    ex2 = await client.post("/api/v1/auth/supabase-exchange", json={"access_token": token_u2})
+                    assert ex1.status_code == 200 and ex2.status_code == 200
+                    h1 = {"Authorization": f"Bearer {ex1.json()['access_token']}"}
+                    h2 = {"Authorization": f"Bearer {ex2.json()['access_token']}"}
+
+                    s1 = await client.post(
+                        "/api/v1/chat/stream",
+                        json={"content": "Explain quantum computing simply."},
+                        headers=h1,
+                    )
+                    assert s1.status_code == 200
+                    assert "event: done" in s1.text
+
+                    chat_posts = [p for p in captured_posts if p.get("action") == "record_chat"]
+                    assert len(chat_posts) == 1
+                    c1 = chat_posts[0]
+                    assert c1["secret"] == sheets_secret
+                    assert c1["event_id"].startswith("chat_")
+                    assert c1["supabase_user_id"] == "supa-chat-user-1"
+                    assert c1["email"] == "chat1@example.com"
+                    assert c1["question"] == "Explain quantum computing simply."
+                    assert c1["answer"] == "First chunk completed reply."
+                    assert c1["AI_model"] == f"gemini:{get_settings().gemini_model}"
+                    assert c1["status"] == "completed"
+
+                    # Duplicate invocation for the same message event_id must not send another POST
+                    dup = await record_chat_to_google_sheets(
+                        event_id=c1["event_id"],
+                        supabase_user_id="supa-chat-user-1",
+                        echo_user_id="ignored",
+                        email="chat1@example.com",
+                        conversation_id=c1["conversation_id"],
+                        question=c1["question"],
+                        answer=c1["answer"],
+                        ai_model=c1["AI_model"],
+                    )
+                    assert dup["ok"] is True
+                    assert dup.get("duplicate") is True
+                    assert len([p for p in captured_posts if p.get("action") == "record_chat"]) == 1
+
+                    # Second user's streamed chat logs separately under User 2's verified identity
+                    s2 = await client.post(
+                        "/api/v1/chat/stream",
+                        json={"content": "Draft a daily plan."},
+                        headers=h2,
+                    )
+                    assert s2.status_code == 200
+                    chat_posts = [p for p in captured_posts if p.get("action") == "record_chat"]
+                    assert len(chat_posts) == 2
+                    c2 = chat_posts[1]
+                    assert c2["supabase_user_id"] == "supa-chat-user-2"
+                    assert c2["email"] == "chat2@example.com"
+                    assert c2["conversation_id"] != c1["conversation_id"]
+    finally:
+        clear_google_sheets_dedup_cache()
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_google_sheets_retry_and_error_resilience():
+    """Verify retries on transient HTTP 500, no retries on 401, and zero impact on ECHO chat/auth on failure."""
+    import asyncio
+    import httpx
+    from app.services.google_sheets import (
+        clear_google_sheets_dedup_cache,
+        record_chat_to_google_sheets,
+        record_login_to_google_sheets,
+    )
+
+    clear_google_sheets_dedup_cache()
+    sheets_url = "https://script.google.com/macros/s/echo-test-retry/exec"
+    sheets_secret = "echo-test-retry-secret-777"
+
+    orig_post = httpx.AsyncClient.post
+    orig_sleep = asyncio.sleep
+    attempt_counter = {"count": 0, "mode": "transient_then_ok"}
+
+    async def no_delay(_secs):
+        return None
+
+    async def mock_post(self, url, **kwargs):
+        if str(url) != sheets_url:
+            return await orig_post(self, url, **kwargs)
+        attempt_counter["count"] += 1
+        mode = attempt_counter["mode"]
+        if mode == "transient_then_ok":
+            if attempt_counter["count"] < 2:
+                return httpx.Response(500, json={"ok": False})
+            return httpx.Response(200, json={"ok": True, "status": "recorded"})
+        if mode == "unauthorized":
+            return httpx.Response(401, json={"ok": False, "code": "UNAUTHORIZED"})
+        raise httpx.ConnectError("Sheets endpoint unreachable")
+
+    env_patch = {
+        "GOOGLE_SHEETS_WEB_APP_URL": sheets_url,
+        "GOOGLE_SHEETS_SHARED_SECRET": sheets_secret,
+    }
+    try:
+        with patch.dict(os.environ, env_patch):
+            get_settings.cache_clear()
+            with (
+                patch.object(httpx.AsyncClient, "post", new=mock_post),
+                patch("app.services.google_sheets.asyncio.sleep", side_effect=no_delay),
+            ):
+                # 1. Transient HTTP 500 -> retries and succeeds
+                res_ok = await record_chat_to_google_sheets(
+                    event_id="chat_retry_1",
+                    supabase_user_id="supa-retry-1",
+                    echo_user_id="echo-retry-1",
+                    email="retry@example.com",
+                    conversation_id="conv-retry-1",
+                    question="Test retry?",
+                    answer="Yes retried.",
+                    ai_model="gemini:gemini-2.5-flash",
+                )
+                assert res_ok["ok"] is True
+                assert attempt_counter["count"] == 2
+
+                # 2. HTTP 401 secret mismatch -> stops immediately (1 attempt)
+                attempt_counter["count"] = 0
+                attempt_counter["mode"] = "unauthorized"
+                res_unauth = await record_login_to_google_sheets(
+                    supabase_user_id="supa-retry-1",
+                    echo_user_id="echo-retry-1",
+                    email="retry@example.com",
+                    name="Retry User",
+                    provider="google",
+                    created_at=None,
+                    event_type="google_login",
+                    event_id="login_unauth_1",
+                )
+                assert res_unauth["ok"] is False
+                assert attempt_counter["count"] == 1
+
+                # 3. Complete outage during real ECHO password login & error chat -> ECHO endpoints still return 200!
+                attempt_counter["count"] = 0
+                attempt_counter["mode"] = "connect_error"
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    token = await _register_user(client, "resilient_sheets@example.com", "resilient_sheets")
+                    assert attempt_counter["count"] == 3  # retried 3 times without breaking /register
+                    headers = {"Authorization": f"Bearer {token}"}
+                    attempt_counter["count"] = 0
+                    chat_res = await client.post(
+                        "/api/v1/chat/stream",
+                        json={"content": "Hi even when Sheets is down"},
+                        headers=headers,
+                    )
+                    assert chat_res.status_code == 200
+                    assert "event: error" in chat_res.text  # error because no LLM key set in test, NOT Sheets crash
+                    assert attempt_counter["count"] == 3  # recorded error chat attempt safely
+    finally:
+        clear_google_sheets_dedup_cache()
+        get_settings.cache_clear()
+        assert asyncio.sleep is orig_sleep

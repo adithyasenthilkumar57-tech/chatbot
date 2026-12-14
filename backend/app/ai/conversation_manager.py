@@ -37,12 +37,40 @@ from app.core.logging import redact_secrets
 from app.core.security import sanitize_untrusted_text
 from app.models.conversation import Attachment, Conversation, Message
 from app.models.user import User
+from app.services.google_sheets import record_chat_to_google_sheets
 from app.tools.executor import propose_or_execute_tool
 from app.tools.web_search import search_web_sources
 
 
 def _sse_event(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+async def _safely_log_chat_to_sheets(
+    *,
+    message_id: str,
+    user: User,
+    conversation_id: str,
+    question: str,
+    answer: str,
+    ai_model: str,
+    status_value: str,
+) -> None:
+    """Record completed exchange to Google Sheets once without interrupting SSE completion."""
+    try:
+        await record_chat_to_google_sheets(
+            event_id=f"chat_{message_id}",
+            supabase_user_id=user.supabase_user_id,
+            echo_user_id=user.id,
+            email=user.email,
+            conversation_id=conversation_id,
+            question=question,
+            answer=answer,
+            ai_model=ai_model,
+            status_value=status_value,
+        )
+    except Exception:
+        pass
 
 
 def _build_openai_history(
@@ -570,6 +598,16 @@ async def stream_conversation_reply(
                 latency_ms=latency_ms,
             )
 
+            await _safely_log_chat_to_sheets(
+                message_id=assistant_msg.id,
+                user=user,
+                conversation_id=conversation.id,
+                question=user_msg.content or user_text,
+                answer=final_text,
+                ai_model=f"{active_provider}:{used_model}",
+                status_value="completed",
+            )
+
             yield _sse_event("state", {"animation_state": final_state})
             yield _sse_event(
                 "done",
@@ -620,6 +658,16 @@ async def stream_conversation_reply(
         )
         db.add(assistant_msg)
         await db.commit()
+        await db.refresh(assistant_msg)
+        await _safely_log_chat_to_sheets(
+            message_id=assistant_msg.id,
+            user=user,
+            conversation_id=conversation.id,
+            question=user_msg.content or user_text,
+            answer=error_message,
+            ai_model="unavailable",
+            status_value="error",
+        )
         yield _sse_event("state", {"animation_state": "ERROR"})
         yield _sse_event(
             "error",

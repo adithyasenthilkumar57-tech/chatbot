@@ -71,6 +71,14 @@ class Settings(BaseSettings):
     supabase_publishable_key: str | None = Field(default=None, alias="SUPABASE_PUBLISHABLE_KEY")
     supabase_anon_key: str | None = Field(default=None, alias="SUPABASE_ANON_KEY")
 
+    # Private Google Sheets Activity Logging (Google Apps Script Web App)
+    google_sheets_web_app_url: str | None = Field(
+        default=None, alias="GOOGLE_SHEETS_WEB_APP_URL"
+    )
+    google_sheets_shared_secret: str | None = Field(
+        default=None, alias="GOOGLE_SHEETS_SHARED_SECRET"
+    )
+
     # Local Desktop Agent Relay
     echo_desktop_agent_url: str = Field(default="http://127.0.0.1:8765", alias="ECHO_DESKTOP_AGENT_URL")
     echo_backend_agent_secret: str | None = Field(default=None, alias="ECHO_BACKEND_AGENT_SECRET")
@@ -98,6 +106,8 @@ class Settings(BaseSettings):
         "supabase_url",
         "supabase_publishable_key",
         "supabase_anon_key",
+        "google_sheets_web_app_url",
+        "google_sheets_shared_secret",
         mode="before",
     )
     @classmethod
@@ -111,6 +121,9 @@ class Settings(BaseSettings):
             "YOUR_GROQ_API_KEY",
             "sb_publishable_your_key_here",
             "https://your-project-ref.supabase.co",
+            "https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec",
+            "your_google_sheets_shared_secret_here",
+            "REPLACE_ME_SHARED_SECRET",
             "REPLACE_ME",
             "none",
             "null",
@@ -162,6 +175,49 @@ class Settings(BaseSettings):
     def is_supabase_configured(self) -> bool:
         """Return True when both Supabase URL and key are configured."""
         return bool(self.active_supabase_url and self.active_supabase_key)
+
+    @property
+    def active_google_sheets_url(self) -> str | None:
+        """Return validated Google Apps Script Web App URL for private Sheets logging."""
+        raw = (
+            self.google_sheets_web_app_url
+            or os.environ.get("GOOGLE_SHEETS_WEB_APP_URL")
+        )
+        if not raw:
+            return None
+        cleaned = raw.strip()
+        if (
+            not cleaned
+            or cleaned == "https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec"
+        ):
+            return None
+        parsed = urlparse(cleaned)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            return None
+        return cleaned
+
+    @property
+    def active_google_sheets_secret(self) -> str | None:
+        """Return backend-only shared secret for Google Apps Script Web App requests."""
+        raw = (
+            self.google_sheets_shared_secret
+            or os.environ.get("GOOGLE_SHEETS_SHARED_SECRET")
+        )
+        if not raw:
+            return None
+        cleaned = raw.strip()
+        if not cleaned or cleaned in {
+            "your_google_sheets_shared_secret_here",
+            "REPLACE_ME_SHARED_SECRET",
+            "REPLACE_ME",
+        }:
+            return None
+        return cleaned
+
+    @property
+    def is_google_sheets_logging_enabled(self) -> bool:
+        """Return True when both Google Sheets Web App URL and shared secret are configured."""
+        return bool(self.active_google_sheets_url and self.active_google_sheets_secret)
 
     @property
     def cors_origins_list(self) -> list[str]:
