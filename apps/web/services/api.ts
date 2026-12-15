@@ -730,6 +730,7 @@ export const echoApi = {
       shared_groq_configured?: boolean;
       is_admin?: boolean;
       admin_notice?: string | null;
+      pricing_notice?: string;
       free_tier_notice: string;
       providers: Record<string, AiProviderStatus>;
     }>("/ai/providers"),

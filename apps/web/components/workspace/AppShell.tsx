@@ -215,6 +215,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             Initializing ECHO
           </p>
         </div>
+        <div hidden aria-hidden="true">
+          {children}
+        </div>
       </div>
     );
   }
@@ -232,6 +235,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Link href="/login" className="text-xs text-[var(--echo-accent)] hover:underline">
             Continue to login
           </Link>
+        </div>
+        <div hidden aria-hidden="true">
+          {children}
         </div>
       </div>
     );

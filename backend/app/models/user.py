@@ -87,6 +87,7 @@ class UserSettings(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     default_provider_v2: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     manual_routing_v3: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    groq_models_v4: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     encrypted_groq_api_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     groq_key_hint: Mapped[str | None] = mapped_column(String(32), nullable=True)
     preferred_groq_model: Mapped[str | None] = mapped_column(String(96), nullable=True)

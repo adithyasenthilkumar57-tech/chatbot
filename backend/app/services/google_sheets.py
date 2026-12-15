@@ -269,3 +269,48 @@ async def record_chat_to_google_sheets(
     if result.get("ok"):
         _mark_event_recorded(event_id)
     return result
+
+
+async def record_investigation_to_google_sheets(
+    *,
+    investigation_id: str,
+    user_id: str,
+    investigation_type: str,
+    company_name: str | None,
+    status_value: str,
+    overall_assessment: str,
+    report_status: str = "not_generated",
+) -> dict[str, Any]:
+    """Log strictly privacy-safe investigation summary metadata to the `Investigations` Sheets tab.
+
+    NEVER accepts or transmits uploaded document text, Aadhaar/PAN, OTPs, UPI PINs, bank
+    credentials, recruiter contact details, or private applicant information.
+    """
+    if _resolve_sheets_config() is None:
+        return {"ok": False, "skipped": True, "reason": "not_configured"}
+
+    safe_company = _scrub_sensitive_text(company_name or "", max_len=200)
+    # Extra defense-in-depth strip of Indian Aadhaar/PAN tokens if passed in company field
+    safe_company = re.sub(r"(?<!\d)\d{4}[\s-]?\d{4}[\s-]?\d{4}(?!\d)", "[REDACTED]", safe_company)
+    safe_company = re.sub(r"(?<![A-Z0-9])[A-Z]{5}\d{4}[A-Z](?![A-Z0-9])", "[REDACTED]", safe_company)
+
+    dedup_key = f"inv:{investigation_id}:{status_value}:{overall_assessment}:{report_status}"
+    if dedup_key in _RECENT_EVENTS:
+        return {"ok": True, "duplicate": True, "investigation_id": investigation_id}
+
+    payload = {
+        "action": "record_investigation",
+        "investigation_id": str(investigation_id).strip(),
+        "user_id": str(user_id).strip(),
+        "investigation_type": str(investigation_type).strip()[:48],
+        "company_name": safe_company,
+        "status": str(status_value).strip()[:32],
+        "overall_assessment": str(overall_assessment).strip()[:16],
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "report_status": str(report_status).strip()[:32],
+    }
+
+    result = await _post_to_apps_script(payload)
+    if result.get("ok"):
+        _mark_event_recorded(dedup_key)
+    return result

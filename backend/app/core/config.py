@@ -14,6 +14,29 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 IS_VERCEL = bool(os.environ.get("VERCEL"))
 DEFAULT_DATA_DIR = Path("/tmp/echo_data") if IS_VERCEL else (BACKEND_DIR / "data")
 
+# Verified retired/decommissioned Groq model IDs (never offered as defaults or active choices)
+DEPRECATED_GROQ_MODELS: frozenset[str] = frozenset(
+    {
+        "llama-3.3-70b-versatile",
+        "llama-3.1-8b-instant",
+        "qwen/qwen3-32b",
+        "qwen/qwen3.6-27b",
+        "meta-llama/llama-4-scout-17b-16e-instruct",
+        "meta-llama/llama-4-maverick-17b-16e-instruct",
+        "llama3-70b-8192",
+        "llama3-8b-8192",
+        "llama3-groq-70b-8192-tool-use-preview",
+        "llama3-groq-8b-8192-tool-use-preview",
+        "llama-3.1-70b-versatile",
+        "llama-3.2-90b-vision-preview",
+        "mixtral-8x7b-32768",
+        "gemma2-9b-it",
+        "deepseek-r1-distill-llama-70b",
+        "groq/compound",
+        "groq/compound-mini",
+    }
+)
+
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables and .env files."""
@@ -38,8 +61,8 @@ class Settings(BaseSettings):
     # Google Gemini API (never expose to frontend)
     gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY")
     google_api_key: str | None = Field(default=None, alias="GOOGLE_API_KEY")
-    gemini_model: str = "gemini-4-hydrogen"
-    gemini_fast_model: str = "gemini-3.8-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_fast_model: str = "gemini-3.5-flash-lite"
     gemini_reasoning_model: str = "gemini-4-carbon"
     gemini_live_model: str = "gemini-4-live"
     gemini_tts_model: str = "gemini-3.8-flash-tts"
@@ -49,7 +72,7 @@ class Settings(BaseSettings):
 
     # Groq + Gemini Multi-Provider Routing (strictly backend-only; manual user provider/model choice)
     groq_api_key: str | None = Field(default=None, alias="GROQ_API_KEY")
-    groq_model: str = Field(default="llama-3.3-70b-versatile", alias="GROQ_MODEL")
+    groq_model: str = Field(default="openai/gpt-oss-120b", alias="GROQ_MODEL")
     ai_provider_mode: Literal["auto", "manual"] = Field(default="manual", alias="AI_PROVIDER_MODE")
     ai_primary_provider: Literal["gemini", "groq", "ollama", "local_llm", "custom_finetuned"] = Field(
         default="groq", alias="AI_PRIMARY_PROVIDER"
@@ -70,10 +93,24 @@ class Settings(BaseSettings):
         default=30, alias="ECHO_AI_RATE_LIMIT_PER_MINUTE", ge=5, le=300
     )
 
-    # Supabase Auth (URL + Publishable Key; never commit real production credentials)
+    # Supabase Auth & Private Storage (never expose service-role key to frontend)
     supabase_url: str | None = Field(default=None, alias="SUPABASE_URL")
     supabase_publishable_key: str | None = Field(default=None, alias="SUPABASE_PUBLISHABLE_KEY")
     supabase_anon_key: str | None = Field(default=None, alias="SUPABASE_ANON_KEY")
+    supabase_service_role_key: str | None = Field(default=None, alias="SUPABASE_SERVICE_ROLE_KEY")
+    supabase_storage_bucket: str = Field(
+        default="echo-trust-documents", alias="SUPABASE_STORAGE_BUCKET"
+    )
+    echo_document_retention_days: int = Field(
+        default=30, alias="ECHO_DOCUMENT_RETENTION_DAYS", ge=1, le=365
+    )
+
+    # Optional External URL Reputation Connectors (permitted APIs only; optional)
+    google_safe_browsing_api_key: str | None = Field(
+        default=None, alias="GOOGLE_SAFE_BROWSING_API_KEY"
+    )
+    virustotal_api_key: str | None = Field(default=None, alias="VIRUSTOTAL_API_KEY")
+    urlhaus_auth_key: str | None = Field(default=None, alias="URLHAUS_AUTH_KEY")
 
     # Private Google Sheets Activity Logging (Google Apps Script Web App)
     google_sheets_web_app_url: str | None = Field(
@@ -110,6 +147,10 @@ class Settings(BaseSettings):
         "supabase_url",
         "supabase_publishable_key",
         "supabase_anon_key",
+        "supabase_service_role_key",
+        "google_safe_browsing_api_key",
+        "virustotal_api_key",
+        "urlhaus_auth_key",
         "google_sheets_web_app_url",
         "google_sheets_shared_secret",
         mode="before",
@@ -126,6 +167,7 @@ class Settings(BaseSettings):
             "YOUR_NEW_GROQ_API_KEY",
             "YOUR_GROQ_API_KEY",
             "sb_publishable_your_key_here",
+            "sb_secret_your_service_role_key_here",
             "https://your-project-ref.supabase.co",
             "https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec",
             "your_google_sheets_shared_secret_here",
@@ -135,6 +177,14 @@ class Settings(BaseSettings):
             "null",
         }:
             return None
+        return cleaned
+
+    @field_validator("groq_model", mode="before")
+    @classmethod
+    def _clean_deprecated_groq_model(cls, value: str | None) -> str:
+        cleaned = (value or "").strip()
+        if not cleaned or cleaned.lower() in DEPRECATED_GROQ_MODELS:
+            return "openai/gpt-oss-120b"
         return cleaned
 
     @property
@@ -198,6 +248,21 @@ class Settings(BaseSettings):
     def is_supabase_configured(self) -> bool:
         """Return True when both Supabase URL and key are configured."""
         return bool(self.active_supabase_url and self.active_supabase_key)
+
+    @property
+    def active_supabase_service_role_key(self) -> str | None:
+        """Return server-only Supabase service-role key (NEVER expose to frontend)."""
+        raw = self.supabase_service_role_key or os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+        return self._clean_placeholder_key(raw)
+
+    @property
+    def is_supabase_storage_configured(self) -> bool:
+        """Return True when Supabase URL + server service-role key + bucket are configured."""
+        return bool(
+            self.active_supabase_url
+            and self.active_supabase_service_role_key
+            and (self.supabase_storage_bucket or "").strip()
+        )
 
     @property
     def active_google_sheets_url(self) -> str | None:
@@ -348,7 +413,7 @@ class Settings(BaseSettings):
         url = self.normalized_database_url
         is_vercel = IS_VERCEL or bool(os.environ.get("VERCEL"))
         if url.startswith("sqlite"):
-            return {"check_same_thread": False}
+            return {"check_same_thread": False, "timeout": 30}
         if url.startswith("postgresql+asyncpg://"):
             parsed = urlparse(raw)
             qs = parse_qs(parsed.query)

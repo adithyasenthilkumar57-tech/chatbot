@@ -7,7 +7,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.client import GeminiClientService, resolve_user_gemini_key
 from app.ai.groq_client import GroqClientService, resolve_user_groq_key
-from app.ai.models_registry import get_supported_models
+from app.ai.models_registry import (
+    DEPRECATED_GEMINI_MODELS,
+    get_supported_models,
+    is_non_chat_model,
+    validate_provider_model_id,
+)
 from app.ai.modes import ECHO_MODES
 from app.ai.ollama_client import check_ollama_status
 from app.ai.provider_manager import get_ai_providers_status
@@ -117,6 +122,15 @@ async def update_settings_route(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if payload.preferred_model is not None and payload.preferred_model.strip():
+        ok_gem, err_gem = validate_provider_model_id("gemini", payload.preferred_model)
+        if not ok_gem:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=err_gem)
+    if payload.preferred_groq_model is not None and payload.preferred_groq_model.strip():
+        ok_groq, err_groq = validate_provider_model_id("groq", payload.preferred_groq_model)
+        if not ok_groq:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=err_groq)
+
     row = (await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))).scalar_one()
     updates = payload.model_dump(exclude_none=True)
     for field, val in updates.items():
@@ -329,6 +343,55 @@ async def get_admin_provider_overview(
     }
 
 
+async def _probe_gemini_connection(key: str | None) -> dict:
+    """Validate a Gemini API key and check default model availability without duplicating route logic."""
+    if not key:
+        return {
+            "provider": "gemini",
+            "connected": False,
+            "error": "Central backend GEMINI_API_KEY is not configured.",
+        }
+    cfg = get_settings()
+    try:
+        svc = GeminiClientService(key)
+        res = await svc.validate_connection()
+        sample = res.get("available_models_sample") or []
+        if cfg.gemini_model in sample:
+            ok_def, def_err = True, None
+        else:
+            try:
+                ok_def, def_err = await svc.verify_model_available(cfg.gemini_model)
+            except Exception as model_exc:
+                ok_def, def_err = False, redact_secrets(f"{type(model_exc).__name__}: {model_exc}")
+        return {
+            "provider": "gemini",
+            **res,
+            "default_model": cfg.gemini_model,
+            "default_model_available": ok_def,
+            "default_model_error": def_err,
+        }
+    except Exception as exc:
+        return {
+            "provider": "gemini",
+            "connected": False,
+            "error": redact_secrets(f"{type(exc).__name__}: {exc}"),
+        }
+
+
+async def _probe_groq_connection(key: str | None) -> dict:
+    """Validate a Groq API key and report live model catalog availability safely."""
+    if not key:
+        return {
+            "provider": "groq",
+            "connected": False,
+            "error": "Central backend GROQ_API_KEY is not configured.",
+        }
+    res = await GroqClientService(key).validate_connection()
+    if isinstance(res, dict) and isinstance(res.get("error"), str):
+        res["error"] = redact_secrets(res["error"])
+    return {"provider": "groq", **res}
+
+
 @router.post("/settings/admin/test-connection")
 async def admin_test_provider_connection(
     payload: AiConnectionTestRequest,
@@ -338,34 +401,11 @@ async def admin_test_provider_connection(
     cfg = get_settings()
     if payload.provider == "gemini":
         key = payload.api_key.strip() if payload.api_key else cfg.active_gemini_api_key
-        if not key:
-            return {
-                "provider": "gemini",
-                "connected": False,
-                "error": "Central backend GEMINI_API_KEY is not configured.",
-            }
-        try:
-            res = await GeminiClientService(key).validate_connection()
-            return {"provider": "gemini", **res}
-        except Exception as exc:
-            return {
-                "provider": "gemini",
-                "connected": False,
-                "error": redact_secrets(f"{type(exc).__name__}: {exc}"),
-            }
+        return await _probe_gemini_connection(key)
 
     if payload.provider == "groq":
         key = payload.api_key.strip() if payload.api_key else cfg.active_groq_api_key
-        if not key:
-            return {
-                "provider": "groq",
-                "connected": False,
-                "error": "Central backend GROQ_API_KEY is not configured.",
-            }
-        res = await GroqClientService(key).validate_connection()
-        if isinstance(res, dict) and isinstance(res.get("error"), str):
-            res["error"] = redact_secrets(res["error"])
-        return {"provider": "groq", **res}
+        return await _probe_groq_connection(key)
 
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
@@ -387,21 +427,7 @@ async def test_ai_provider_connection(
                 detail="Administrator access required to probe the central server provider.",
             )
         key = payload.api_key.strip() if payload.api_key else key_info.api_key
-        if not key:
-            return {
-                "provider": "gemini",
-                "connected": False,
-                "error": "Central backend GEMINI_API_KEY is not configured.",
-            }
-        try:
-            res = await GeminiClientService(key).validate_connection()
-            return {"provider": "gemini", **res}
-        except Exception as exc:
-            return {
-                "provider": "gemini",
-                "connected": False,
-                "error": redact_secrets(f"{type(exc).__name__}: {exc}"),
-            }
+        return await _probe_gemini_connection(key)
 
     if payload.provider == "groq":
         groq_info = await resolve_user_groq_key(db, user.id)
@@ -411,16 +437,7 @@ async def test_ai_provider_connection(
                 detail="Administrator access required to probe the central server provider.",
             )
         key = payload.api_key.strip() if payload.api_key else groq_info.api_key
-        if not key:
-            return {
-                "provider": "groq",
-                "connected": False,
-                "error": "Central backend GROQ_API_KEY is not configured.",
-            }
-        res = await GroqClientService(key).validate_connection()
-        if isinstance(res, dict) and isinstance(res.get("error"), str):
-            res["error"] = redact_secrets(res["error"])
-        return {"provider": "groq", **res}
+        return await _probe_groq_connection(key)
 
     if payload.provider == "ollama":
         row = (await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))).scalar_one_or_none()
@@ -446,7 +463,11 @@ async def list_models(user: User = Depends(get_current_user), db: AsyncSession =
     if key_info.api_key:
         try:
             res = await GeminiClientService(key_info.api_key).validate_connection()
-            live_models = res.get("available_models_sample", [])
+            live_models = [
+                m
+                for m in res.get("available_models_sample", [])
+                if not is_non_chat_model(m) and m.lower() not in DEPRECATED_GEMINI_MODELS
+            ]
         except Exception as exc:
             live_error = f"{type(exc).__name__}"
 

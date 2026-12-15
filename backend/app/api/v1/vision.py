@@ -12,8 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.client import GeminiClientService, resolve_user_gemini_key
 from app.ai.context_manager import assemble_user_context
-from app.ai.models_registry import get_fallback_models, resolve_chat_model
+from app.ai.models_registry import resolve_chat_model
 from app.ai.prompt_manager import build_system_instruction
+from app.ai.provider_manager import classify_gemini_error
 from app.ai.safety import sanitize_assistant_output
 from app.ai.usage_tracker import log_model_usage
 from app.api.deps import get_current_user
@@ -138,7 +139,13 @@ async def analyze_screen_capture(
 
     start = time.perf_counter()
     ctx = await assemble_user_context(db, user=user, query=payload.prompt)
-    model_name = resolve_chat_model(None, ctx.get("preferred_model"))
+    try:
+        model_name = resolve_chat_model(None, ctx.get("preferred_model"), strict=True)
+    except ValueError as val_err:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(val_err),
+        ) from val_err
     system_instruction = build_system_instruction(
         character_name=ctx["character_name"],
         personality_preset=ctx["personality_preset"],
@@ -152,25 +159,14 @@ async def analyze_screen_capture(
 
     service = GeminiClientService(key_info.api_key)
     try:
-        candidates = get_fallback_models(model_name)
-        raw_text = ""
-        usage = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
         used_model = model_name
-        for idx, cand in enumerate(candidates):
-            try:
-                raw_text, usage = await service.generate_multimodal_image_analysis(
-                    model=cand,
-                    image_base64=payload.image_base64,
-                    mime_type=payload.mime_type,
-                    prompt=payload.prompt,
-                    system_instruction=system_instruction,
-                )
-                used_model = cand
-                break
-            except APIError as api_err:
-                if getattr(api_err, "code", None) in {404, 429, 500, 503} and idx < len(candidates) - 1:
-                    continue
-                raise
+        raw_text, usage = await service.generate_multimodal_image_analysis(
+            model=used_model,
+            image_base64=payload.image_base64,
+            mime_type=payload.mime_type,
+            prompt=payload.prompt,
+            system_instruction=system_instruction,
+        )
         explanation = sanitize_assistant_output(raw_text)
         latency = int((time.perf_counter() - start) * 1000)
         await log_model_usage(
@@ -221,6 +217,18 @@ async def analyze_screen_capture(
             "latency_ms": latency,
             "animation_state": "SPEAKING",
         }
+    except APIError as api_err:
+        cat, msg = classify_gemini_error(api_err, model_id=model_name)
+        http_map = {
+            "auth_error": status.HTTP_401_UNAUTHORIZED,
+            "model_unavailable": status.HTTP_404_NOT_FOUND,
+            "quota_exhausted": status.HTTP_429_TOO_MANY_REQUESTS,
+            "transient": status.HTTP_503_SERVICE_UNAVAILABLE,
+        }
+        raise HTTPException(
+            status_code=http_map.get(cat, status.HTTP_502_BAD_GATEWAY),
+            detail=msg,
+        ) from api_err
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,

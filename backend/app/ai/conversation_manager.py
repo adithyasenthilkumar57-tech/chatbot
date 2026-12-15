@@ -20,6 +20,7 @@ from app.ai.groq_client import (
     resolve_user_groq_key,
 )
 from app.ai.models_registry import (
+    DEPRECATED_GROQ_MODELS,
     resolve_chat_model,
     validate_provider_model_id,
 )
@@ -304,6 +305,7 @@ async def stream_conversation_reply(
                     temperature=0.65,
                 )
                 yield _sse_event("state", {"animation_state": "SPEAKING"})
+                model_turn_parts: list[types.Part] = []
                 async for chunk in service.stream_generate(
                     model=gemini_primary_model, contents=gemini_contents, config=gem_config
                 ):
@@ -319,17 +321,54 @@ async def stream_conversation_reply(
                     if not candidates or not candidates[0].content or not candidates[0].content.parts:
                         continue
                     for part in candidates[0].content.parts:
+                        is_thought = bool(getattr(part, "thought", False))
+                        has_sig = getattr(part, "thought_signature", None) is not None
                         if getattr(part, "function_call", None):
-                            tool_calls_found.append(part.function_call)
+                            fc = part.function_call
+                            tool_calls_found.append(fc)
+                            if isinstance(part, types.Part):
+                                model_turn_parts.append(part)
+                            else:
+                                model_turn_parts.append(
+                                    types.Part(
+                                        function_call=types.FunctionCall(
+                                            name=getattr(fc, "name", ""),
+                                            args=dict(getattr(fc, "args", {}) or {}),
+                                            id=getattr(fc, "id", None),
+                                        ),
+                                        thought_signature=getattr(part, "thought_signature", None),
+                                    )
+                                )
+                        elif is_thought:
+                            if isinstance(part, types.Part):
+                                model_turn_parts.append(part)
+                            elif has_sig:
+                                model_turn_parts.append(
+                                    types.Part(
+                                        thought=True,
+                                        text=getattr(part, "text", None),
+                                        thought_signature=getattr(part, "thought_signature", None),
+                                    )
+                                )
                         elif getattr(part, "text", None):
                             clean_piece = redact_secrets(part.text)
                             accumulated_text += clean_piece
                             yield _sse_event("token", {"text": clean_piece})
+                            if has_sig:
+                                model_turn_parts.append(
+                                    part
+                                    if isinstance(part, types.Part)
+                                    else types.Part(
+                                        text=part.text,
+                                        thought_signature=getattr(part, "thought_signature", None),
+                                    )
+                                )
+                        elif has_sig and isinstance(part, types.Part):
+                            model_turn_parts.append(part)
 
                 if tool_calls_found:
                     yield _sse_event("state", {"animation_state": "WORKING"})
                     tool_response_parts: list[types.Part] = []
-                    model_call_parts: list[types.Part] = []
                     for fc in tool_calls_found:
                         fc_name = getattr(fc, "name", "")
                         fc_args = dict(getattr(fc, "args", {}) or {})
@@ -348,9 +387,24 @@ async def stream_conversation_reply(
                         if fc_name == "web_search" and isinstance(outcome, dict) and outcome.get("results"):
                             web_sources_list.extend(outcome["results"])
                             yield _sse_event("sources", {"results": web_sources_list})
-                        model_call_parts.append(types.Part.from_function_call(name=fc_name, args=fc_args))
-                        tool_response_parts.append(types.Part.from_function_response(name=fc_name, response=outcome))
+                        fn_resp = outcome if isinstance(outcome, dict) else {"result": outcome}
+                        fc_id = getattr(fc, "id", None)
+                        if fc_id:
+                            tool_response_parts.append(
+                                types.Part.from_function_response(name=fc_name, response=fn_resp, id=fc_id)
+                            )
+                        else:
+                            tool_response_parts.append(
+                                types.Part.from_function_response(name=fc_name, response=fn_resp)
+                            )
 
+                    model_call_parts = model_turn_parts or [
+                        types.Part.from_function_call(
+                            name=getattr(fc, "name", ""),
+                            args=dict(getattr(fc, "args", {}) or {}),
+                        )
+                        for fc in tool_calls_found
+                    ]
                     followup_contents = gemini_contents + [
                         types.Content(role="model", parts=model_call_parts),
                         types.Content(role="user", parts=tool_response_parts),
@@ -361,6 +415,12 @@ async def stream_conversation_reply(
                         contents=followup_contents,
                         config=types.GenerateContentConfig(
                             system_instruction=system_instruction,
+                            tools=get_gemini_tool_declarations(),
+                            tool_config=types.ToolConfig(
+                                function_calling_config=types.FunctionCallingConfig(
+                                    mode=types.FunctionCallingConfigMode.NONE
+                                )
+                            ),
                             safety_settings=default_safety_settings(),
                             temperature=0.5,
                         ),
@@ -370,7 +430,14 @@ async def stream_conversation_reply(
                             input_tokens += int(getattr(usage, "prompt_token_count", 0) or 0)
                             output_tokens += int(getattr(usage, "candidates_token_count", 0) or 0)
                             total_tokens += int(getattr(usage, "total_token_count", 0) or 0)
-                        if getattr(chunk, "text", None):
+                        fu_cands = getattr(chunk, "candidates", None) or []
+                        if fu_cands and fu_cands[0].content and fu_cands[0].content.parts:
+                            for fu_part in fu_cands[0].content.parts:
+                                if not getattr(fu_part, "thought", False) and getattr(fu_part, "text", None):
+                                    piece = redact_secrets(fu_part.text)
+                                    accumulated_text += piece
+                                    yield _sse_event("token", {"text": piece})
+                        elif getattr(chunk, "text", None):
                             piece = redact_secrets(chunk.text)
                             accumulated_text += piece
                             yield _sse_event("token", {"text": piece})
@@ -380,17 +447,26 @@ async def stream_conversation_reply(
 
             # ------------------ GROQ CLOUD PROVIDER ------------------
             if provider_name == "groq":
-                chosen_groq = (
-                    (requested_model.strip() if (requested_model and (not requested_provider or requested_provider == "groq")) else None)
-                    or (ctx.get("preferred_groq_model") or "").strip()
-                    or cfg.groq_model
+                req_groq = (
+                    requested_model.strip()
+                    if (requested_model and (not requested_provider or requested_provider == "groq"))
+                    else None
                 )
+                pref_groq = (ctx.get("preferred_groq_model") or "").strip() or None
+                if pref_groq and pref_groq.lower() in DEPRECATED_GROQ_MODELS:
+                    pref_groq = None
+                default_groq = (cfg.groq_model or "").strip()
+                if not default_groq or default_groq.lower() in DEPRECATED_GROQ_MODELS:
+                    default_groq = "openai/gpt-oss-120b"
+                chosen_groq = req_groq or pref_groq or default_groq
                 valid_groq, groq_val_err = validate_provider_model_id("groq", chosen_groq)
                 if not valid_groq:
+                    last_attempted_provider = "groq"
+                    last_attempted_model = chosen_groq
                     raise GroqProviderError(
                         groq_val_err or f"Invalid Groq model: {chosen_groq}",
                         category="model_unavailable",
-                        status_code=400,
+                        status_code=404,
                     )
                 last_attempted_provider = "groq"
                 last_attempted_model = chosen_groq
@@ -525,7 +601,7 @@ async def stream_conversation_reply(
             )
             break
         except APIError as api_err:
-            cat, msg = classify_gemini_error(api_err)
+            cat, msg = classify_gemini_error(api_err, model_id=last_attempted_model)
             provider_failures.append({"provider": "gemini", "category": cat, "message": redact_secrets(msg)})
             break
         except Exception as exc:

@@ -132,7 +132,7 @@ export default function ChatPage() {
     if (specDefault && models.some((m) => m.id === specDefault)) {
       return specDefault;
     }
-    return models[0]?.id || (prov === "groq" ? "llama-3.3-70b-versatile" : "gemini-3.6-flash");
+    return models[0]?.id || (prov === "groq" ? "openai/gpt-oss-120b" : "gemini-3.5-flash-lite");
   };
 
   const persistProviderPreference = async (
@@ -149,8 +149,8 @@ export default function ChatPage() {
           : { preferred_model: nextModel }),
       });
       await refreshAll();
-    } catch {
-      // Non-blocking: keep immediate UI selection active even if preference sync hits a transient blip
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save model preference.");
     } finally {
       setSavingPreference(false);
     }

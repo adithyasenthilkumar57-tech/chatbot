@@ -11,6 +11,8 @@ _SECRET_PATTERNS = [
     re.compile(r"gsk_[0-9A-Za-z\-_]{20,}"),
     re.compile(r"sk-[A-Za-z0-9\-_]{20,}"),
     re.compile(r"ghp_[A-Za-z0-9]{20,}"),
+    re.compile(r"sb_secret_[0-9A-Za-z\-_]{12,}"),
+    re.compile(r"eyJ[A-Za-z0-9\-_]{10,}\.[A-Za-z0-9\-_]{10,}\.[A-Za-z0-9\-_]{10,}"),
     re.compile(r"(Bearer\s+)[A-Za-z0-9\-_\.]+", re.IGNORECASE),
     re.compile(r"(api[_-]?key\s*[:=]\s*['\"]?)[^'\"\s]+", re.IGNORECASE),
 ]

@@ -22,6 +22,7 @@ from app.api.v1 import (
     system,
     tasks,
     tools,
+    trust_foundation,
     usage,
     vision,
     voice,
@@ -124,3 +125,4 @@ app.include_router(system.router, prefix=API_PREFIX)
 app.include_router(agent.router, prefix=API_PREFIX)
 app.include_router(knowledge.router, prefix=API_PREFIX)
 app.include_router(desktop_agent.router, prefix=API_PREFIX)
+app.include_router(trust_foundation.router, prefix=API_PREFIX)

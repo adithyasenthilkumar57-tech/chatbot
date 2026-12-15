@@ -4,10 +4,11 @@ import asyncio
 from collections.abc import AsyncGenerator
 import os
 import weakref
-from sqlalchemy import event, text
+from sqlalchemy import event, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app.ai.models_registry import DEPRECATED_GEMINI_MODELS, DEPRECATED_GROQ_MODELS
 from app.core.config import IS_VERCEL, get_settings
 
 
@@ -34,6 +35,7 @@ def _create_engine() -> AsyncEngine:
         def _set_sqlite_pragma(dbapi_connection, _connection_record):
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA busy_timeout=15000")
             try:
                 cursor.execute("PRAGMA journal_mode=WAL")
             except Exception:
@@ -162,6 +164,7 @@ _USER_SETTINGS_NEW_COLUMNS = [
     ("provider_priority_json", "TEXT NOT NULL DEFAULT '[\"groq\",\"gemini\"]'"),
     ("default_provider_v2", "BOOLEAN NOT NULL DEFAULT 0"),
     ("manual_routing_v3", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("groq_models_v4", "BOOLEAN NOT NULL DEFAULT 0"),
     ("encrypted_groq_api_key", "TEXT"),
     ("groq_key_hint", "VARCHAR(32)"),
     ("preferred_groq_model", "VARCHAR(96)"),
@@ -179,6 +182,7 @@ async def init_db_models() -> None:
     """Create tables and idempotently migrate new columns on existing local databases."""
     from app.database.base import Base
     import app.models  # noqa: F401
+    from app.models.user import UserSettings
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -240,7 +244,7 @@ async def init_db_models() -> None:
             for col_name, col_def in _USER_SETTINGS_NEW_COLUMNS:
                 if col_name == "provider_priority_json":
                     pg_def = "JSON NOT NULL DEFAULT '[\"groq\",\"gemini\"]'::json"
-                elif col_name in {"default_provider_v2", "manual_routing_v3", "auto_fallback_enabled"}:
+                elif col_name in {"default_provider_v2", "manual_routing_v3", "groq_models_v4", "auto_fallback_enabled"}:
                     pg_def = "BOOLEAN NOT NULL DEFAULT FALSE"
                 else:
                     pg_def = col_def.replace("DEFAULT 1", "DEFAULT TRUE")
@@ -266,3 +270,26 @@ async def init_db_models() -> None:
                     "WHERE manual_routing_v3 = FALSE"
                 )
             )
+
+        # Shared cross-dialect cleanup of retired Groq/Gemini model IDs (runs once per row via groq_models_v4)
+        await conn.execute(
+            update(UserSettings)
+            .where(
+                UserSettings.groq_models_v4.is_(False),
+                UserSettings.preferred_groq_model.in_(list(DEPRECATED_GROQ_MODELS)),
+            )
+            .values(preferred_groq_model=None)
+        )
+        await conn.execute(
+            update(UserSettings)
+            .where(
+                UserSettings.groq_models_v4.is_(False),
+                UserSettings.preferred_model.in_(list(DEPRECATED_GEMINI_MODELS)),
+            )
+            .values(preferred_model=None)
+        )
+        await conn.execute(
+            update(UserSettings)
+            .where(UserSettings.groq_models_v4.is_(False))
+            .values(groq_models_v4=True)
+        )

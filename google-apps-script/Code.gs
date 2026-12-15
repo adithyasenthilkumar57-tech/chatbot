@@ -2,9 +2,10 @@
  * ECHO AI Companion — Private Google Sheets Activity Logger (Google Apps Script)
  *
  * Tabs managed automatically:
- * 1. Users       : supabase_user_id | email | name | provider | created_at | last_login
- * 2. LoginEvents : event_id | timestamp | supabase_user_id | email | event_type
- * 3. ChatHistory : event_id | timestamp | supabase_user_id | email | conversation_id | question | answer | AI_model | status
+ * 1. Users          : supabase_user_id | email | name | provider | created_at | last_login
+ * 2. LoginEvents    : event_id | timestamp | supabase_user_id | email | event_type
+ * 3. ChatHistory    : event_id | timestamp | supabase_user_id | email | conversation_id | question | answer | AI_model | status
+ * 4. Investigations : investigation_id | user_id | investigation_type | company_name | status | overall_assessment | timestamp | report_status
  *
  * Setup:
  * 1. Bind this script to your PRIVATE Google Spreadsheet (Extensions -> Apps Script).
@@ -49,6 +50,16 @@ var SHEET_SCHEMAS = {
     "answer",
     "AI_model",
     "status",
+  ],
+  Investigations: [
+    "investigation_id",
+    "user_id",
+    "investigation_type",
+    "company_name",
+    "status",
+    "overall_assessment",
+    "timestamp",
+    "report_status",
   ],
 };
 
@@ -138,6 +149,14 @@ function doPost(e) {
         ok: true,
         action: action,
         result: appendChatHistory_(ss, payload),
+      });
+    }
+
+    if (action === "record_investigation") {
+      return jsonResponse_({
+        ok: true,
+        action: action,
+        result: appendInvestigationSummary_(ss, payload),
       });
     }
 
@@ -250,6 +269,37 @@ function appendChatHistory_(ss, data) {
   ];
   sheet.appendRow(record);
   return { status: "recorded", event_id: eventId, row: sheet.getLastRow() };
+}
+
+function appendInvestigationSummary_(ss, data) {
+  var sheet = ensureSheetWithHeaders_(ss, "Investigations", SHEET_SCHEMAS.Investigations);
+  var invId = sanitizeCell_(data.investigation_id || "");
+  if (!invId) {
+    throw new Error("record_investigation requires investigation_id.");
+  }
+  var record = [
+    invId,
+    sanitizeCell_(data.user_id || ""),
+    sanitizeCell_(data.investigation_type || "company"),
+    sanitizeCell_(data.company_name || ""),
+    sanitizeCell_(data.status || "completed"),
+    sanitizeCell_(data.overall_assessment || "F"),
+    sanitizeCell_(data.timestamp || new Date().toISOString()),
+    sanitizeCell_(data.report_status || "not_generated"),
+  ];
+  var lastRow = sheet.getLastRow();
+  if (lastRow >= 2) {
+    var ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (var i = ids.length - 1; i >= 0; i--) {
+      if (String(ids[i][0] || "") === invId) {
+        var rowIdx = i + 2;
+        sheet.getRange(rowIdx, 1, 1, 8).setValues([record]);
+        return { status: "updated", investigation_id: invId, row: rowIdx };
+      }
+    }
+  }
+  sheet.appendRow(record);
+  return { status: "recorded", investigation_id: invId, row: sheet.getLastRow() };
 }
 
 function hasDuplicateEventId_(sheet, eventId) {

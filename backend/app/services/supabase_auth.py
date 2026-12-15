@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 import secrets
 import uuid
+import weakref
 
 from fastapi import HTTPException, status
 import httpx
@@ -183,6 +185,25 @@ async def _sync_user_profile(
             profile.display_name = display_name
 
 
+_supabase_provision_locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, asyncio.Lock]]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _get_supabase_provision_lock(supabase_id: str) -> asyncio.Lock:
+    """Serialize concurrent OAuth provisioning per user within the active event loop."""
+    loop = asyncio.get_running_loop()
+    per_loop = _supabase_provision_locks.get(loop)
+    if per_loop is None:
+        per_loop = {}
+        _supabase_provision_locks[loop] = per_loop
+    lock = per_loop.get(supabase_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        per_loop[supabase_id] = lock
+    return lock
+
+
 async def resolve_or_provision_supabase_user(
     db: AsyncSession,
     supa_user: dict,
@@ -192,6 +213,22 @@ async def resolve_or_provision_supabase_user(
 ) -> tuple[User, bool, str]:
     """Find, safely link, or atomically provision an active ECHO User from verified Supabase claims."""
     claims = extract_verified_supabase_claims(supa_user)
+    async with _get_supabase_provision_lock(claims["supabase_id"]):
+        return await _resolve_or_provision_supabase_user_locked(
+            db,
+            claims=claims,
+            client_ip=client_ip,
+            record_login_audit=record_login_audit,
+        )
+
+
+async def _resolve_or_provision_supabase_user_locked(
+    db: AsyncSession,
+    *,
+    claims: dict,
+    client_ip: str | None = None,
+    record_login_audit: bool = False,
+) -> tuple[User, bool, str]:
     supabase_id: str = claims["supabase_id"]
     raw_email: str = claims["email"]
     provider: str = claims["provider"]

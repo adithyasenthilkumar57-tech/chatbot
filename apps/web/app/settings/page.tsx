@@ -24,7 +24,7 @@ export default function SettingsPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   return (
     <SettingsInner
-      key={`${user?.id || "anon"}-${settings?.preferred_model || ""}-${settings?.preferred_groq_model || ""}-${settings?.ai_provider || "gemini"}-${settings?.provider_mode || "auto"}`}
+      key={`${user?.id || "anon"}-${settings?.preferred_model || ""}-${settings?.preferred_groq_model || ""}-${settings?.ai_provider || "groq"}-${settings?.provider_mode || "manual"}`}
       user={user}
       settings={settings}
       theme={theme}
@@ -68,15 +68,15 @@ function SettingsInner({
 
   // Provider Dashboard State
   const [providers, setProviders] = useState<Record<string, AiProviderStatus>>({});
-  const [freeTierNotice, setFreeTierNotice] = useState<string>(
-    "Free API tiers are subject to provider rate limits and quotas. ECHO never enables paid billing or auto-upgrades to paid models."
+  const [providerNotice, setProviderNotice] = useState<string>(
+    "Requests use your backend-configured Groq and Google Gemini API keys. Usage charges, quotas, and rate limits follow each provider's current pricing and plan terms."
   );
   const [aiProvider, setAiProvider] = useState<NonNullable<UserSettings["ai_provider"]>>(
     settings?.ai_provider === "gemini" ? "gemini" : "groq"
   );
   const [preferredModel, setPreferredModel] = useState(settings?.preferred_model || "");
   const [preferredGroqModel, setPreferredGroqModel] = useState(
-    settings?.preferred_groq_model || "llama-3.3-70b-versatile"
+    settings?.preferred_groq_model || "openai/gpt-oss-120b"
   );
   const [echoMode, setEchoMode] = useState<NonNullable<UserSettings["echo_mode"]>>(
     settings?.echo_mode || "auto"
@@ -120,7 +120,7 @@ function SettingsInner({
       .listAiProviders()
       .then((res) => {
         setProviders(res.providers);
-        setFreeTierNotice(res.free_tier_notice);
+        setProviderNotice(res.pricing_notice || res.free_tier_notice);
       })
       .catch(() => {});
     if (isAdmin) {
@@ -137,7 +137,7 @@ function SettingsInner({
       .then(([provRes, modesRes]) => {
         if (!active) return;
         setProviders(provRes.providers);
-        setFreeTierNotice(provRes.free_tier_notice);
+        setProviderNotice(provRes.pricing_notice || provRes.free_tier_notice);
         setEchoModesList(modesRes.modes);
       })
       .catch(() => {});
@@ -256,12 +256,12 @@ function SettingsInner({
         </Button>
       </div>
 
-      {/* Shared AI Service Banner */}
+      {/* Centralized Provider Pricing & Access Banner */}
       <Card className="border-[var(--echo-border-strong)] bg-[var(--echo-bg-subtle)] p-4 text-xs text-[var(--echo-fg)] flex items-start gap-2.5">
         <Sparkles className="h-4 w-4 text-[var(--echo-accent)] shrink-0 mt-0.5" />
         <div>
-          <span className="font-semibold">Shared Centralized AI Service: </span>
-          {freeTierNotice}
+          <span className="font-semibold">Provider Access &amp; Pricing: </span>
+          {providerNotice}
         </div>
       </Card>
 
@@ -284,7 +284,7 @@ function SettingsInner({
           </div>
           <p className="text-xs text-[var(--echo-fg-muted)] leading-relaxed">
             {sharedGroqActive
-              ? "ECHO's default centralized Groq provider (llama-3.3-70b-versatile) is active. Every signed-in user can chat without personal API keys."
+              ? "ECHO's centralized Groq Cloud provider (default openai/gpt-oss-120b) is active. Every signed-in user can select Groq models in Chat without personal API keys."
               : groqReady
               ? "Connected via backend-encrypted vault override."
               : "Central backend GROQ_API_KEY is not configured yet. Please contact an administrator to activate ECHO."}
@@ -536,7 +536,7 @@ function SettingsInner({
               >
                 {(groqInfo?.models && groqInfo.models.length > 0
                   ? groqInfo.models
-                  : [{ id: preferredGroqModel || "llama-3.3-70b-versatile", label: preferredGroqModel || "Llama 3.3 70B Versatile" }]
+                  : [{ id: preferredGroqModel || "openai/gpt-oss-120b", label: preferredGroqModel || "GPT-OSS 120B" }]
                 ).map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.label}
@@ -552,7 +552,7 @@ function SettingsInner({
                 onChange={(e) => setPreferredModel(e.target.value)}
                 className="h-10 w-full rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-3 text-xs"
               >
-                <option value="">System Default (.env)</option>
+                <option value="">Provider Default</option>
                 {(geminiInfo?.models || []).map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.label}
