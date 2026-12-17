@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Bell, Check, CheckCircle2, Circle, Clock, Plus, Trash2 } from "lucide-react";
 import { echoApi, ProjectItem, ReminderItem, TaskItem } from "@/services/api";
+import { EchoLogo } from "@/components/brand/EchoLogo";
 import { Badge, Button, Card, Input } from "@/components/ui/primitives";
 
 export default function TasksPage() {
@@ -201,9 +202,10 @@ export default function TasksPage() {
 
           <div className="space-y-2">
             {tasks.length === 0 ? (
-              <p className="py-6 text-center text-xs text-[var(--echo-fg-muted)]">
-                No tasks created yet.
-              </p>
+              <div className="flex flex-col items-center gap-2 py-6 text-center text-xs text-[var(--echo-fg-muted)]">
+                <EchoLogo variant="mark" size={28} />
+                <p>No tasks created yet.</p>
+              </div>
             ) : (
               tasks.map((t) => {
                 const done = t.status === "completed";

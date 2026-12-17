@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Download, FileText, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { echoApi, fetchWithEchoAuth } from "@/services/api";
+import { EchoLogo } from "@/components/brand/EchoLogo";
 import { Badge, Button, Card } from "@/components/ui/primitives";
 
 export default function FilesPage() {
@@ -116,9 +117,10 @@ export default function FilesPage() {
         <Card className="p-5 space-y-4">
           <h2 className="text-sm font-semibold">Uploaded Attachments</h2>
           {attachments.length === 0 ? (
-            <p className="py-6 text-xs text-[var(--echo-fg-muted)]">
-              No uploaded files yet.
-            </p>
+            <div className="flex flex-col items-center gap-2 py-6 text-center text-xs text-[var(--echo-fg-muted)]">
+              <EchoLogo variant="mark" size={28} />
+              <p>No uploaded files yet.</p>
+            </div>
           ) : (
             <div className="space-y-2.5">
               {attachments.map((f) => (

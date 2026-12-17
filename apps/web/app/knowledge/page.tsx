@@ -10,6 +10,7 @@ import {
   Upload,
 } from "lucide-react";
 import { echoApi, fetchWithEchoAuth } from "@/services/api";
+import { EchoLogo } from "@/components/brand/EchoLogo";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui/primitives";
 
 type SourceItem = Awaited<ReturnType<typeof echoApi.listKnowledgeSources>>["sources"][number];
@@ -281,9 +282,12 @@ export default function KnowledgeBasePage() {
           <h2 className="text-sm font-semibold">Indexed Knowledge Sources ({sources.length})</h2>
           <div className="space-y-2 max-h-72 overflow-y-auto">
             {sources.length === 0 ? (
-              <p className="text-xs text-[var(--echo-fg-muted)]">
-                No knowledge sources indexed yet. Connect a Google Sheet, upload a PDF/CSV, or paste a Q&A dataset.
-              </p>
+              <div className="flex items-center gap-2.5 text-xs text-[var(--echo-fg-muted)]">
+                <EchoLogo variant="mark" size={24} className="shrink-0" />
+                <p>
+                  No knowledge sources indexed yet. Connect a Google Sheet, upload a PDF/CSV, or paste a Q&amp;A dataset.
+                </p>
+              </div>
             ) : (
               sources.map((src) => (
                 <div

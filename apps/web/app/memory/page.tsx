@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Brain, Download, Pause, Play, Plus, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { useEcho } from "@/hooks/EchoProvider";
 import { echoApi, MemoryItem } from "@/services/api";
+import { EchoLogo } from "@/components/brand/EchoLogo";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui/primitives";
 
 const CATEGORIES: Array<{ id: MemoryItem["category"]; label: string }> = [
@@ -203,9 +204,10 @@ export default function MemoryPage() {
 
           <div className="space-y-2.5">
             {memories.length === 0 ? (
-              <p className="py-8 text-center text-xs text-[var(--echo-fg-muted)]">
-                No memories match your filter yet.
-              </p>
+              <div className="flex flex-col items-center gap-2 py-8 text-center text-xs text-[var(--echo-fg-muted)]">
+                <EchoLogo variant="mark" size={28} />
+                <p>No memories match your filter yet.</p>
+              </div>
             ) : (
               memories.map((m) => (
                 <div

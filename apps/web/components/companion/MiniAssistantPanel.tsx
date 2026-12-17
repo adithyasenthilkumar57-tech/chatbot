@@ -19,6 +19,7 @@ import { useDesktopBridge } from "@/hooks/useDesktopBridge";
 import { useScreenCapture } from "@/hooks/useScreenCapture";
 import { useVoicePipeline } from "@/hooks/useVoicePipeline";
 import { ChatMessage, echoApi, TaskItem } from "@/services/api";
+import { EchoLogo, EchoVoiceWave } from "@/components/brand/EchoLogo";
 import { CharacterRenderer } from "@/components/character/CharacterRenderer";
 import { Badge, Button } from "@/components/ui/primitives";
 
@@ -264,14 +265,24 @@ export function MiniAssistantPanel({
         data-tauri-drag-region={standaloneWindow ? "" : undefined}
       >
         <div className="flex items-center gap-3">
-          <CharacterRenderer
-            character={activeCharacter}
-            preference={activePreference}
-            state={animationState}
-            speakingAmplitude={speakingAmplitude}
-            size={54}
-            showStateBadge={false}
-          />
+          {!activeCharacter || activeCharacter.slug === "echo" ? (
+            <EchoLogo
+              variant="mark"
+              size={44}
+              state={animationState}
+              speakingAmplitude={speakingAmplitude}
+              priority
+            />
+          ) : (
+            <CharacterRenderer
+              character={activeCharacter}
+              preference={activePreference}
+              state={animationState}
+              speakingAmplitude={speakingAmplitude}
+              size={54}
+              showStateBadge={false}
+            />
+          )}
           <div>
             <div className="flex items-center gap-2">
               <span className="text-sm font-semibold">
@@ -280,6 +291,9 @@ export function MiniAssistantPanel({
                   "Echo"}
               </span>
               <Badge tone="accent">{animationState}</Badge>
+              {(animationState === "SPEAKING" || animationState === "LISTENING") && (
+                <EchoVoiceWave active amplitude={speakingAmplitude} compact />
+              )}
             </div>
             <p className="text-[11px] text-[var(--echo-fg-muted)]">
               Mini Companion · {openTasks.length} active task{openTasks.length === 1 ? "" : "s"}

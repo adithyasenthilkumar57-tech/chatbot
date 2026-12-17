@@ -43,7 +43,6 @@ _ALLOWED_EXECUTABLES = {
     "get-childitem",
     "get-process",
     "get-date",
-    "get-content",
 }
 
 _BLOCKED_FRAGMENTS = (

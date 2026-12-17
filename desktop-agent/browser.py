@@ -97,7 +97,10 @@ class _SimpleHTMLParser(HTMLParser):
 
 
 def open_website(url: str) -> dict[str, Any]:
-    validated = _validate_http_url(url)
+    validated = _validate_public_inspect_url(url)
+    parsed = urlparse(validated)
+    if parsed.scheme != "https":
+        raise ValueError("Blocked non-HTTPS URL: only https:// websites are opened by ECHO.")
     launched = webbrowser.open(validated, new=2)
     return {"ok": bool(launched), "verified": bool(launched), "url": validated}
 

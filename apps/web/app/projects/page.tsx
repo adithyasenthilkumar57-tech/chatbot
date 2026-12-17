@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { FolderKanban, Plus, Trash2 } from "lucide-react";
 import { echoApi, ProjectItem } from "@/services/api";
+import { EchoLogo } from "@/components/brand/EchoLogo";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui/primitives";
 
 const COLORS = ["#38bdf8", "#6366f1", "#22c55e", "#f59e0b", "#94a3b8"];
@@ -99,8 +100,9 @@ export default function ProjectsPage() {
 
       <div className="grid gap-4 md:grid-cols-2">
         {projects.length === 0 ? (
-          <Card className="md:col-span-2 p-8 text-center text-sm text-[var(--echo-fg-muted)]">
-            No projects yet. Create one above to keep ECHO&apos;s context sharp.
+          <Card className="md:col-span-2 flex flex-col items-center gap-2.5 p-8 text-center text-sm text-[var(--echo-fg-muted)]">
+            <EchoLogo variant="mark" size={32} />
+            <p>No projects yet. Create one above to keep ECHO&apos;s context sharp.</p>
           </Card>
         ) : (
           projects.map((p) => (

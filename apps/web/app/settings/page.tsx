@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useEcho } from "@/hooks/EchoProvider";
 import { AiProviderStatus, echoApi, EchoUser, UserSettings } from "@/services/api";
+import { EchoLogo } from "@/components/brand/EchoLogo";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui/primitives";
 
 export default function SettingsPage() {
@@ -245,11 +246,14 @@ function SettingsInner({
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">AI Settings &amp; Workspace Preferences</h1>
-          <p className="text-sm text-[var(--echo-fg-muted)]">
-            Centralized Groq &amp; Google Gemini provider status, personal model preferences, and workspace privacy.
-          </p>
+        <div className="flex items-center gap-3">
+          <EchoLogo variant="mark" size={38} priority />
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">AI Settings &amp; Workspace Preferences</h1>
+            <p className="text-sm text-[var(--echo-fg-muted)]">
+              Centralized Groq &amp; Google Gemini provider status, personal model preferences, and workspace privacy.
+            </p>
+          </div>
         </div>
         <Button size="sm" variant="secondary" onClick={loadProviders}>
           <RefreshCw className="h-3.5 w-3.5" /> Refresh Provider Status

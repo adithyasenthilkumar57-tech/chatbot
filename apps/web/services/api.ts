@@ -1277,6 +1277,53 @@ export const echoApi = {
 
   // Local Windows Desktop Agent Relay
   getDesktopAgentStatus: () => apiFetch<DesktopAgentStatus>("/desktop-agent/status"),
+  getDesktopAgentHealth: () =>
+    apiFetch<{
+      connected: boolean;
+      agents: DesktopAgentStatus["agents"];
+      metrics?: {
+        pid: number;
+        uptime_seconds: number;
+        agent_cpu_percent: number;
+        agent_ram_mb: number;
+        system_cpu_percent: number;
+        system_ram_percent: number;
+        system_ram_available_gb: number;
+        backend_relay_connected: boolean;
+        emergency_stop: boolean;
+        startup?: { supported: boolean; enabled: boolean; scope?: string; command?: string | null };
+        supervisor?: { supervised: boolean; restart_count: number; last_exit_code?: number | null; last_restart_at?: string | null };
+      } | null;
+      message?: string;
+      error?: string | null;
+    }>("/desktop-agent/health"),
+  sendDesktopNotification: (title: string, message: string) =>
+    apiFetch<{ ok: boolean; verified?: boolean; channel?: string; error?: string }>(
+      "/desktop-agent/notify",
+      { method: "POST", body: JSON.stringify({ title, message }) }
+    ),
+  getDesktopAgentStartup: () =>
+    apiFetch<{
+      connected: boolean;
+      supported: boolean;
+      enabled: boolean;
+      scope?: string;
+      command?: string | null;
+      message?: string;
+      error?: string;
+    }>("/desktop-agent/startup"),
+  setDesktopAgentStartup: (enabled: boolean) =>
+    apiFetch<{
+      connected: boolean;
+      ok: boolean;
+      verified?: boolean;
+      supported: boolean;
+      enabled: boolean;
+      error?: string;
+    }>("/desktop-agent/startup", {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    }),
   createDesktopAgentPairCode: () =>
     apiFetch<{ pair_code: string; expires_in_minutes: number; ws_endpoint: string }>(
       "/desktop-agent/pair",

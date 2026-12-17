@@ -165,3 +165,79 @@ def test_long_audit_arguments_and_telemetry_resilience() -> None:
             json={"action": "delete_path", "arguments": {"path": str(sandbox_dir / "big.txt")}, "confirmed": True},
             headers=headers,
         )
+
+
+def test_milestone3_health_metrics_and_security_hardening() -> None:
+    from unittest.mock import MagicMock, patch
+    import browser
+    import lifecycle
+    import supervisor
+
+    headers = {**_auth_headers(), "Origin": "http://localhost:3000"}
+    with TestClient(app) as client:
+        # Wrong bearer token must be rejected via timing-safe comparison
+        bad_auth = client.get("/health/details", headers={"Authorization": "Bearer wrong-token"})
+        assert bad_auth.status_code == 401
+
+        details = client.get("/health/details", headers=headers)
+        assert details.status_code == 200
+        body = details.json()
+        assert body["ok"] is True
+        assert body["pid"] > 0
+        assert body["agent_ram_mb"] > 0
+        assert "system_cpu_percent" in body
+        assert "system_ram_percent" in body
+        assert "startup" in body
+        assert "supervisor" in body
+
+        # get-content must be blocked so terminal cannot bypass validate_safe_path to read .env
+        blocked_gc = client.post(
+            "/execute",
+            json={"action": "run_terminal", "arguments": {"command": "get-content .env"}, "confirmed": True},
+            headers=headers,
+        )
+        assert blocked_gc.status_code == 200
+        assert blocked_gc.json()["ok"] is False
+
+        # set_startup_enabled requires explicit confirmation via /execute
+        unconfirmed_startup = client.post(
+            "/execute",
+            json={"action": "set_startup_enabled", "arguments": {"enabled": True}},
+            headers=headers,
+        )
+        assert unconfirmed_startup.status_code == 200
+        assert unconfirmed_startup.json()["requires_confirmation"] is True
+
+        # Mocked /notify passes title/body safely via env vars without shell interpolation
+        mock_proc = MagicMock(returncode=0, stdout="TOAST_SENT\n", stderr="")
+        with patch.object(lifecycle.subprocess, "run", return_value=mock_proc) as run_mock:
+            n_resp = client.post(
+                "/notify",
+                json={"title": "ECHO Test", "message": "Hello <world> & 'safe'"},
+                headers=headers,
+            )
+            assert n_resp.status_code == 200
+            assert n_resp.json()["ok"] is True
+            assert n_resp.json()["verified"] is True
+            called_kwargs = run_mock.call_args.kwargs
+            assert called_kwargs["env"]["ECHO_NOTIFY_TITLE"] == "ECHO Test"
+            assert "<world>" in called_kwargs["env"]["ECHO_NOTIFY_BODY"]
+
+        # Read-only startup endpoint succeeds without mutating HKCU
+        st_resp = client.get("/startup", headers=headers)
+        assert st_resp.status_code == 200
+        assert "enabled" in st_resp.json()
+
+    # browser.open_website enforces HTTPS and rejects private/loopback URLs
+    for bad_url in ("http://example.com", "https://127.0.0.1:8000/admin", "https://localhost/secret"):
+        try:
+            browser.open_website(bad_url)
+            raise AssertionError(f"Expected ValueError for unsafe URL: {bad_url}")
+        except ValueError:
+            pass
+
+    # Watchdog exponential backoff is bounded cleanly
+    assert supervisor.compute_backoff_seconds(1) == 1.5
+    assert supervisor.compute_backoff_seconds(2) == 3.0
+    assert supervisor.compute_backoff_seconds(10) == supervisor.MAX_BACKOFF_SECONDS
+

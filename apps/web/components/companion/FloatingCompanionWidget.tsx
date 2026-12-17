@@ -10,13 +10,13 @@ import {
   Pause,
   Play,
   Settings,
-  Sparkles,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEcho } from "@/hooks/EchoProvider";
 import { useDesktopBridge } from "@/hooks/useDesktopBridge";
 import { useVoicePipeline } from "@/hooks/useVoicePipeline";
 import { echoApi } from "@/services/api";
+import { EchoLogo, EchoVoiceWave } from "@/components/brand/EchoLogo";
 import { CharacterRenderer } from "@/components/character/CharacterRenderer";
 
 export function FloatingCompanionWidget({
@@ -128,6 +128,14 @@ export function FloatingCompanionWidget({
 
   const content = (
     <div
+      role="region"
+      aria-label="ECHO Floating Desktop Assistant"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && quickReply) {
+          e.stopPropagation();
+          setQuickReply(null);
+        }
+      }}
       className="group relative flex flex-col items-center select-none"
       style={{ transform: `scale(${scale})`, transformOrigin: standaloneWindow ? "center" : "bottom right" }}
       data-tauri-drag-region={standaloneWindow ? "" : undefined}
@@ -136,15 +144,17 @@ export function FloatingCompanionWidget({
       {quickReply && (
         <div className="mb-2 max-w-[240px] rounded-lg border border-[var(--echo-border-strong)] bg-[var(--echo-bg-elevated)] px-3 py-2 text-xs text-[var(--echo-fg)] shadow-lg">
           <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--echo-accent)]">
-            <span className="inline-flex items-center gap-1">
-              <Sparkles className="h-3 w-3" /> ECHO
+            <span className="inline-flex items-center gap-1.5">
+              <EchoLogo variant="mark" size={14} /> ECHO
             </span>
             <button
+              type="button"
+              aria-label="Dismiss quick reply"
               onClick={(e) => {
                 e.stopPropagation();
                 setQuickReply(null);
               }}
-              className="text-[var(--echo-fg-muted)] hover:text-[var(--echo-fg)]"
+              className="text-[var(--echo-fg-muted)] hover:text-[var(--echo-fg)] cursor-pointer"
             >
               ×
             </button>
@@ -153,28 +163,60 @@ export function FloatingCompanionWidget({
         </div>
       )}
 
-      {/* Character Trigger */}
+      {/* Floating Official ECHO Assistant Orb Trigger */}
       <div
+        role="button"
+        tabIndex={0}
+        aria-label="Open ECHO Mini Assistant"
         onClick={handlePrimaryClick}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            handlePrimaryClick();
+          }
+        }}
         title="Click to open Mini Assistant · Drag to move"
-        className="relative rounded-full p-1 transition-transform hover:scale-[1.03]"
+        className="relative flex flex-col items-center justify-center rounded-full p-1 transition-transform hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--echo-accent)]/60 cursor-pointer"
       >
-        <CharacterRenderer
-          character={activeCharacter}
-          preference={activePreference}
-          state={paused ? "SLEEPING" : animationState}
-          speakingAmplitude={speakingAmplitude}
-          size={112}
-          showStateBadge={false}
-        />
+        {!activeCharacter || activeCharacter.slug === "echo" ? (
+          <div className="relative flex items-center justify-center rounded-full p-1.5 bg-[radial-gradient(circle,rgba(56,189,248,0.16)_0%,rgba(139,92,246,0.08)_55%,transparent_75%)]">
+            <EchoLogo
+              variant="mark"
+              size={84}
+              state={paused ? "SLEEPING" : animationState}
+              speakingAmplitude={speakingAmplitude}
+              priority
+            />
+            {(voice.isListening || voice.isSpeaking || animationState === "THINKING" || animationState === "WORKING") && (
+              <span className="absolute -bottom-1 rounded-full border border-sky-400/35 bg-[#06080f]/90 px-2 py-0.5 shadow">
+                <EchoVoiceWave
+                  active
+                  amplitude={voice.isSpeaking ? speakingAmplitude : 0.45}
+                  compact
+                />
+              </span>
+            )}
+          </div>
+        ) : (
+          <CharacterRenderer
+            character={activeCharacter}
+            preference={activePreference}
+            state={paused ? "SLEEPING" : animationState}
+            speakingAmplitude={speakingAmplitude}
+            size={112}
+            showStateBadge={false}
+          />
+        )}
 
-        {/* Quick Floating Action Bar (appears gently on hover or when listening) */}
+        {/* Quick Floating Action Bar (appears gently on hover, keyboard focus, or when listening) */}
         <div
           className={`mt-1 flex items-center justify-center gap-1 rounded-lg border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] px-2 py-1 shadow-md transition-opacity ${
-            voice.isListening ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+            voice.isListening ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
           }`}
         >
           <button
+            type="button"
+            aria-label={voice.isListening ? "Stop listening" : "Speak to ECHO"}
             onClick={(e) => {
               e.stopPropagation();
               if (voice.isListening) voice.stopListening();
@@ -191,6 +233,8 @@ export function FloatingCompanionWidget({
           </button>
 
           <button
+            type="button"
+            aria-label="Open Mini Assistant"
             onClick={(e) => {
               e.stopPropagation();
               handlePrimaryClick();
@@ -202,6 +246,8 @@ export function FloatingCompanionWidget({
           </button>
 
           <button
+            type="button"
+            aria-label={paused ? "Resume companion" : "Pause companion"}
             onClick={handleTogglePause}
             title={paused ? "Resume companion" : "Pause companion"}
             className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--echo-fg)] hover:bg-[var(--echo-bg-subtle)] cursor-pointer"
@@ -210,6 +256,8 @@ export function FloatingCompanionWidget({
           </button>
 
           <button
+            type="button"
+            aria-label="Companion settings"
             onClick={handleOpenSettings}
             title="Companion settings"
             className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--echo-fg)] hover:bg-[var(--echo-bg-subtle)] cursor-pointer"
@@ -218,6 +266,8 @@ export function FloatingCompanionWidget({
           </button>
 
           <button
+            type="button"
+            aria-label="Hide companion"
             onClick={handleHide}
             title="Hide companion"
             className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--echo-fg-muted)] hover:text-rose-400 cursor-pointer"

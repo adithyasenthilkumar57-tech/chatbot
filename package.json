@@ -7,6 +7,8 @@
     "dev": "node scripts/dev.mjs",
     "dev:web": "pnpm --dir apps/web dev",
     "dev:backend": "backend\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --reload",
+    "dev:agent": "powershell -NoProfile -Command \"Set-Location desktop-agent; .\\.venv\\Scripts\\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8765\"",
+    "dev:agent:supervised": "powershell -ExecutionPolicy Bypass -File scripts/start-agent.ps1",
     "dev:desktop": "pnpm --dir apps/desktop dev",
     "build": "pnpm --dir apps/web build",
     "lint": "pnpm --dir apps/web lint",

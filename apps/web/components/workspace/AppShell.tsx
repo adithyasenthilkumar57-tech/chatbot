@@ -34,6 +34,7 @@ import {
 import { useEcho } from "@/hooks/EchoProvider";
 import { echoApi } from "@/services/api";
 import { Badge, Button, cn } from "@/components/ui/primitives";
+import { EchoLogo } from "@/components/brand/EchoLogo";
 import { FloatingCompanionWidget } from "@/components/companion/FloatingCompanionWidget";
 import { MiniAssistantPanel } from "@/components/companion/MiniAssistantPanel";
 
@@ -206,14 +207,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (loading) {
     return (
-      <div className="echo-workspace-bg flex min-h-dvh items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-9 w-9 rounded-md border border-sky-500/40 bg-[#111521] flex items-center justify-center">
-            <span className="h-2.5 w-2.5 rounded-full bg-[var(--echo-accent)] animate-pulse" />
+      <div className="echo-workspace-bg flex min-h-dvh items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-4 text-center">
+          <EchoLogo variant="lockup" priority className="w-64 sm:w-72" />
+          <div className="flex items-center gap-2 text-xs font-medium tracking-wider uppercase text-[var(--echo-fg-muted)]">
+            <span className="h-2 w-2 rounded-full bg-[var(--echo-accent)] animate-pulse" />
+            <span>Initializing ECHO</span>
           </div>
-          <p className="text-xs font-medium tracking-wider uppercase text-[var(--echo-fg-muted)]">
-            Initializing ECHO
-          </p>
         </div>
         <div hidden aria-hidden="true">
           {children}
@@ -226,9 +226,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <div className="echo-workspace-bg flex min-h-dvh items-center justify-center p-6">
         <div className="flex flex-col items-center gap-3 text-center">
-          <div className="h-9 w-9 rounded-md border border-sky-500/40 bg-[#111521] flex items-center justify-center">
-            <span className="h-2.5 w-2.5 rounded-full bg-[var(--echo-accent)] animate-pulse" />
-          </div>
+          <EchoLogo variant="mark" size={48} state="THINKING" priority />
           <p className="text-xs font-medium tracking-wider uppercase text-[var(--echo-fg-muted)]">
             Redirecting to Sign In
           </p>
@@ -257,22 +255,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Link
           href="/chat"
           onClick={() => setMobileDrawerOpen(false)}
-          className="flex items-center gap-2.5 min-w-0"
-          title="ECHO Assistant"
+          className="flex items-center min-w-0"
+          title="ECHO — Your Intelligent AI Assistant"
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--echo-accent)]/40 bg-[var(--echo-sidebar-surface)] text-[var(--echo-accent)]">
-            <span className="h-2.5 w-2.5 rounded-full bg-[var(--echo-accent)]" />
-          </div>
-          {!isCollapsed && (
-            <div className="min-w-0">
-              <div className="text-sm font-semibold tracking-tight text-[var(--echo-sidebar-fg)]">
-                ECHO
-              </div>
-              <div className="truncate text-[11px] text-[var(--echo-sidebar-muted)]">
-                AI Operating Assistant
-              </div>
-            </div>
-          )}
+          <EchoLogo
+            variant="wordmark"
+            tone="sidebar"
+            collapsed={isCollapsed}
+            size={34}
+            subtitle="Intelligent AI Assistant"
+            showWave={!isCollapsed}
+            priority
+          />
         </Link>
 
         {!isCollapsed && !mobileMode && (
@@ -595,6 +589,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
 
             <div className="flex items-center gap-2 min-w-0 text-xs">
+              <EchoLogo variant="mark" size={24} className="shrink-0" priority />
               <span className="lg:hidden font-semibold tracking-tight text-[var(--echo-fg)]">
                 ECHO
               </span>

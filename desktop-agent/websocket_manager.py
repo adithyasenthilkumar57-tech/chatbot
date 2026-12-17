@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 import json
 import logging
+import os
 import platform
 from typing import Any
 from urllib.parse import urlparse
@@ -73,7 +74,15 @@ class BackendRelayClient:
                         "hostname": platform.node(),
                         "os": platform.platform(),
                         "secret": settings.echo_backend_agent_secret or "",
+                        "pair_code": os.getenv("ECHO_AGENT_PAIR_CODE", ""),
                         "agent_port": settings.echo_agent_port,
+                        "capabilities": [
+                            "system_telemetry",
+                            "agent_health_metrics",
+                            "send_notification",
+                            "get_startup_status",
+                            "set_startup_enabled",
+                        ],
                     }
                     await ws.send(json.dumps(hello))
                     self.connected = True

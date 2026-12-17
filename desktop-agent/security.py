@@ -1,6 +1,7 @@
 """Origin/CSRF validation, short-lived Bearer verification, path safety & command guards for Desktop Agent."""
 
 from pathlib import Path
+import secrets
 from fastapi import Header, HTTPException, Request, status
 
 from config import REPO_ROOT, get_agent_settings
@@ -73,6 +74,6 @@ def verify_agent_token(authorization: str | None = Header(default=None)) -> str:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing Desktop Agent token.")
     supplied = authorization.split(" ", 1)[1].strip()
-    if supplied != expected:
+    if not secrets.compare_digest(supplied, expected):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Desktop Agent token.")
     return supplied

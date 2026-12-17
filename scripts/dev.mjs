@@ -19,12 +19,20 @@ const agentVenvPython = isWin
   : path.join(agentDir, ".venv", "bin", "python");
 
 const pythonCmd = fs.existsSync(venvPython) ? venvPython : "python";
-const agentPythonCmd = fs.existsSync(agentVenvPython) ? agentVenvPython : pythonCmd;
+const hasAgentVenv = fs.existsSync(agentVenvPython);
+const agentPythonCmd = hasAgentVenv ? agentVenvPython : pythonCmd;
 const nextBin = path.join(webDir, "node_modules", "next", "dist", "bin", "next");
 
 console.log(
-  "\x1b[35m[ECHO]\x1b[0m Starting Backend (:8000), Local Desktop Agent (:8765) & Web Workspace (:3000)...\n"
+  `\x1b[35m[ECHO]\x1b[0m Starting Backend (:8000), Local Desktop Agent (:8765 via ${
+    hasAgentVenv ? "desktop-agent/.venv" : "fallback python"
+  }) & Web Workspace (:3000)...\n`
 );
+if (!hasAgentVenv) {
+  console.warn(
+    "\x1b[33m[ECHO Desktop Agent]\x1b[0m desktop-agent/.venv not found; run scripts/setup-windows.ps1 for full GUI/browser automation dependencies."
+  );
+}
 
 const backend = spawn(
   pythonCmd,

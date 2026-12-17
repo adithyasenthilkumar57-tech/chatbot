@@ -3,7 +3,12 @@ $root = Split-Path -Parent $PSScriptRoot
 
 Write-Host "[1/4] Running Local Desktop Agent Pytest Suite..." -ForegroundColor Cyan
 Set-Location $root
-& .\backend\.venv\Scripts\python.exe -m pytest desktop-agent/tests/test_desktop_agent.py -v
+$agentPython = ".\desktop-agent\.venv\Scripts\python.exe"
+if (-not (Test-Path $agentPython)) {
+  Write-Host "desktop-agent\.venv not found; run scripts\setup-windows.ps1 first." -ForegroundColor Red
+  exit 1
+}
+& $agentPython -m pytest desktop-agent/tests/test_desktop_agent.py -v
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "[2/4] Running Backend Pytest Suite..." -ForegroundColor Cyan

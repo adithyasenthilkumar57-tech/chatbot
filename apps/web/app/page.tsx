@@ -20,6 +20,7 @@ import { useEcho } from "@/hooks/EchoProvider";
 import { useScreenCapture } from "@/hooks/useScreenCapture";
 import { useVoicePipeline } from "@/hooks/useVoicePipeline";
 import { echoApi, ProjectItem, TaskItem } from "@/services/api";
+import { EchoLogo } from "@/components/brand/EchoLogo";
 import { CharacterRenderer } from "@/components/character/CharacterRenderer";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { Badge, Button, Input } from "@/components/ui/primitives";
@@ -152,6 +153,7 @@ export default function HomePage() {
         <div className="space-y-5 min-w-0">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2 text-xs">
+              <EchoLogo variant="mark" size={20} className="shrink-0" priority />
               <span className="font-semibold uppercase tracking-[0.14em] text-[var(--echo-accent)]">
                 Operating Assistant
               </span>
@@ -280,7 +282,10 @@ export default function HomePage() {
         {/* ECHO Neural Core Frame */}
         <div className="rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] p-5 flex flex-col items-center text-center space-y-3">
           <div className="w-full flex items-center justify-between text-[11px] text-[var(--echo-fg-muted)]">
-            <span className="uppercase tracking-[0.12em] font-semibold">Core Entity</span>
+            <span className="inline-flex items-center gap-1.5 uppercase tracking-[0.12em] font-semibold">
+              <EchoLogo variant="mark" size={18} />
+              <span>Core Entity</span>
+            </span>
             <Link href="/studio" className="hover:text-[var(--echo-accent)]">
               Configure
             </Link>

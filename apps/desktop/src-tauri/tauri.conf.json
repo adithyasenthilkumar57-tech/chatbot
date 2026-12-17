@@ -12,7 +12,7 @@
     "windows": [
       {
         "label": "floating",
-        "title": "ECHO Companion",
+        "title": "ECHO — Floating Assistant",
         "url": "/floating",
         "width": 240,
         "height": 280,
@@ -25,7 +25,7 @@
       },
       {
         "label": "mini",
-        "title": "ECHO Mini Assistant",
+        "title": "ECHO — Mini Assistant",
         "url": "/mini",
         "width": 430,
         "height": 600,
@@ -39,7 +39,7 @@
       },
       {
         "label": "main",
-        "title": "ECHO — Living AI Companion",
+        "title": "ECHO — Your Intelligent AI Assistant",
         "url": "/",
         "width": 1280,
         "height": 820,
@@ -49,15 +49,18 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' http://127.0.0.1:8000 ws://127.0.0.1:8000 http://127.0.0.1:3000; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://*.googleusercontent.com https://*.supabase.co; media-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:8000 ws://127.0.0.1:8000 http://localhost:8000 ws://localhost:8000 http://127.0.0.1:8765 ws://127.0.0.1:8765 http://localhost:8765 ws://localhost:8765 http://127.0.0.1:3000 ws://127.0.0.1:3000 http://localhost:3000 ws://localhost:3000 https://*.supabase.co wss://*.supabase.co https://chatbot-zvey.vercel.app; form-action 'self' https://*.supabase.co https://accounts.google.com"
     }
   },
   "bundle": {
     "active": true,
     "targets": "all",
     "icon": [
-      "icons/icon.png",
-      "icons/icon.ico"
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+      "icons/icon.png"
     ]
   }
 }

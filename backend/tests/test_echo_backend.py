@@ -3463,3 +3463,80 @@ async def test_gemini_tool_call_preserves_thought_signature_and_suppresses_thoug
                 assert fu["config"].tool_config.function_calling_config.mode == types.FunctionCallingConfigMode.NONE
         finally:
             get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_milestone3_desktop_agent_lifecycle_and_select_bugfix():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        token = await _register_user(client, "m3_desk@example.com", "m3_desk_user")
+        hdr = {"Authorization": f"Bearer {token}"}
+
+        # 1. Regression test for missing `select` import in desktop_agent.py execute route:
+        #    mutating action in observe mode must return clean HTTP 403 (never 500 NameError)
+        blocked_exec = await client.post(
+            "/api/v1/desktop-agent/execute",
+            json={"action": "launch_app", "arguments": {"app_id": "notepad"}, "confirmed": True},
+            headers=hdr,
+        )
+        assert blocked_exec.status_code == 403
+        assert "Observe mode" in blocked_exec.json()["detail"]
+
+        # 2. Honest offline reporting for health, startup, and notify
+        h_off = await client.get("/api/v1/desktop-agent/health", headers=hdr)
+        assert h_off.status_code == 200
+        assert h_off.json()["connected"] is False
+
+        s_off = await client.get("/api/v1/desktop-agent/startup", headers=hdr)
+        assert s_off.status_code == 200
+        assert s_off.json()["connected"] is False
+
+        n_off = await client.post(
+            "/api/v1/desktop-agent/notify",
+            json={"title": "ECHO", "message": "Test"},
+            headers=hdr,
+        )
+        assert n_off.status_code == 503
+
+        # 3. Mocked connected Desktop Agent relay round-trip for health/notify/startup
+        from app.api.v1 import desktop_agent as da_mod
+
+        async def fake_execute(action, args, *, confirmed=False, user_id=None, timeout_sec=40.0):
+            if action == "agent_health_metrics":
+                return {"ok": True, "pid": 4242, "agent_ram_mb": 42.5, "uptime_seconds": 12.0}
+            if action == "get_startup_status":
+                return {"ok": True, "supported": True, "enabled": True, "scope": "HKCU\\Run"}
+            if action == "set_startup_enabled":
+                return {"ok": True, "verified": True, "supported": True, "enabled": bool(args["enabled"])}
+            if action == "send_notification":
+                return {"ok": True, "verified": True, "channel": "windows_toast"}
+            return {"ok": False}
+
+        with (
+            patch.object(
+                da_mod.desktop_agent_hub,
+                "list_status",
+                return_value={"connected": True, "agents": [{"agent_id": "test-win"}]},
+            ),
+            patch.object(da_mod.desktop_agent_hub, "execute", side_effect=fake_execute),
+        ):
+            h_on = await client.get("/api/v1/desktop-agent/health", headers=hdr)
+            assert h_on.status_code == 200
+            assert h_on.json()["connected"] is True
+            assert h_on.json()["metrics"]["agent_ram_mb"] == 42.5
+
+            st_on = await client.get("/api/v1/desktop-agent/startup", headers=hdr)
+            assert st_on.status_code == 200
+            assert st_on.json()["enabled"] is True
+
+            st_upd = await client.post("/api/v1/desktop-agent/startup", json={"enabled": False}, headers=hdr)
+            assert st_upd.status_code == 200
+            assert st_upd.json()["enabled"] is False
+
+            n_on = await client.post(
+                "/api/v1/desktop-agent/notify",
+                json={"title": "ECHO Ready", "message": "Toast verified"},
+                headers=hdr,
+            )
+            assert n_on.status_code == 200
+            assert n_on.json()["verified"] is True
+

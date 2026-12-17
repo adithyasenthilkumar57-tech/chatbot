@@ -13,6 +13,7 @@ import {
 import { useEcho } from "@/hooks/EchoProvider";
 import { useVoicePipeline } from "@/hooks/useVoicePipeline";
 import { echoApi } from "@/services/api";
+import { EchoLogo } from "@/components/brand/EchoLogo";
 import { CharacterRenderer } from "@/components/character/CharacterRenderer";
 import { Badge, Button, Card } from "@/components/ui/primitives";
 
@@ -95,11 +96,14 @@ export default function VoicePage() {
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Voice-First Studio</h1>
-          <p className="text-sm text-[var(--echo-fg-muted)]">
-            Speak naturally with real-time lip-synchronization, interruption handling, and Gemini Live / TTS pipelines.
-          </p>
+        <div className="flex items-center gap-3">
+          <EchoLogo variant="mark" size={38} state={animationState} priority />
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">Voice-First Studio</h1>
+            <p className="text-sm text-[var(--echo-fg-muted)]">
+              Speak naturally with real-time lip-synchronization, interruption handling, and Gemini Live / TTS pipelines.
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">

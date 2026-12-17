@@ -33,6 +33,7 @@ import {
   ChatMessage,
   echoApi,
 } from "@/services/api";
+import { EchoLogo } from "@/components/brand/EchoLogo";
 import { CharacterRenderer } from "@/components/character/CharacterRenderer";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { Badge, Button } from "@/components/ui/primitives";
@@ -732,17 +733,10 @@ export default function ChatPage() {
                   preference={activePreference}
                   state={animationState}
                   speakingAmplitude={speakingAmplitude}
-                  size={136}
+                  size={120}
                 />
 
-                <div className="space-y-1.5">
-                  <h2 className="text-2xl font-semibold tracking-tight text-[var(--echo-fg)]">
-                    ECHO
-                  </h2>
-                  <p className="text-sm text-[var(--echo-fg-muted)]">
-                    Your intelligent personal assistant.
-                  </p>
-                </div>
+                <EchoLogo variant="lockup" className="w-60 sm:w-72" priority />
 
                 <div className="grid w-full max-w-xl gap-2.5 sm:grid-cols-2">
                   {WELCOME_SUGGESTIONS.map((s) => (
@@ -809,7 +803,7 @@ export default function ChatPage() {
                       ) : (
                         <div className="w-full space-y-2">
                           <div className="flex items-center gap-2 text-[11px] font-medium text-[var(--echo-fg-muted)]">
-                            <span className="h-2 w-2 rounded-full bg-[var(--echo-accent)]" />
+                            <EchoLogo variant="mark" size={18} />
                             <span>ECHO</span>
                           </div>
                           <div className="pl-4 border-l border-[var(--echo-border)] text-sm leading-relaxed text-[var(--echo-fg)]">
@@ -1063,8 +1057,9 @@ export default function ChatPage() {
         <aside className="fixed inset-y-0 right-0 z-40 flex w-72 flex-col justify-between border-l border-[var(--echo-border)] bg-[var(--echo-bg-elevated)] p-4 shadow-2xl xl:static xl:shadow-none">
           <div className="space-y-4 overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[var(--echo-border)] pb-3">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--echo-fg-muted)]">
-                Assistant Context
+              <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--echo-fg-muted)]">
+                <EchoLogo variant="mark" size={18} />
+                <span>Assistant Context</span>
               </span>
               <button
                 type="button"

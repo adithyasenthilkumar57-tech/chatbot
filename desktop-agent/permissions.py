@@ -29,7 +29,11 @@ AGENT_ACTIONS: dict[str, AgentActionPolicy] = {
     "inspect_project": AgentActionPolicy("inspect_project", "read_only", "Analyze project tree, manifests, and git status", False),
     "check_dev_logs": AgentActionPolicy("check_dev_logs", "read_only", "Read stdout/stderr from managed dev server", False),
     "inspect_webpage": AgentActionPolicy("inspect_webpage", "read_only", "Extract webpage title, text, links, and forms", False),
+    "agent_health_metrics": AgentActionPolicy("agent_health_metrics", "read_only", "Inspect desktop agent uptime, CPU, RAM, relay and watchdog health", False),
+    "get_startup_status": AgentActionPolicy("get_startup_status", "read_only", "Check whether ECHO Desktop Agent launches at Windows sign-in", False),
     # Normal actions
+    "send_notification": AgentActionPolicy("send_notification", "normal", "Show a native Windows toast notification", False),
+    "set_startup_enabled": AgentActionPolicy("set_startup_enabled", "sensitive", "Enable or disable automatic ECHO Desktop Agent launch on Windows sign-in", True),
     "launch_app": AgentActionPolicy("launch_app", "normal", "Launch an allowlisted Windows application", False),
     "switch_window": AgentActionPolicy("switch_window", "normal", "Focus, minimize, or maximize an open window", False),
     "open_website": AgentActionPolicy("open_website", "normal", "Open an HTTPS URL in Chrome/Edge", False),

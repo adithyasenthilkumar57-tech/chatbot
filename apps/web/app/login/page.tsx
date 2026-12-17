@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
 import { useEcho } from "@/hooks/EchoProvider";
 import { AnimationState, ApiError, echoApi } from "@/services/api";
+import { EchoLogo } from "@/components/brand/EchoLogo";
 import { VectorCharacterRig } from "@/components/character/VectorCharacterRig";
 import { Button, Input } from "@/components/ui/primitives";
 
@@ -116,16 +117,26 @@ export default function LoginPage() {
     <div className="grid min-h-dvh lg:grid-cols-[440px_1fr]">
       {/* Architectural Left Brand Panel */}
       <div className="hidden lg:flex flex-col justify-between bg-[#0d0e12] text-[#f3f4f6] p-10 border-r border-white/10">
-        <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-md border border-sky-400/35 bg-[#121722] text-sky-400">
-            <span className="h-2.5 w-2.5 rounded-full bg-sky-400" />
-          </div>
-          <span className="text-sm font-semibold tracking-tight">ECHO</span>
-        </div>
+        <EchoLogo
+          variant="wordmark"
+          tone="inverse"
+          size={36}
+          subtitle="Your Intelligent AI Assistant"
+          showWave
+          priority
+        />
 
-        <div className="space-y-6">
-          <div className="inline-block rounded-xl border border-white/10 bg-[#13161f] p-4">
-            <VectorCharacterRig state={charState} intensity="balanced" speakingAmplitude={0} size={136} />
+        <div className="space-y-5">
+          <EchoLogo variant="lockup" className="w-full max-w-[330px]" priority />
+          <div className="flex items-center gap-4 rounded-xl border border-white/10 bg-[#13161f] p-3.5">
+            <EchoLogo variant="mark" size={56} state={charState} priority />
+            <div className="hidden xl:block">
+              <VectorCharacterRig state={charState} intensity="balanced" speakingAmplitude={0} size={64} />
+            </div>
+            <div className="text-xs text-[#9ca3af]">
+              <div className="font-semibold text-white">Secure Workspace Auth</div>
+              <div>Google OAuth &amp; Password Sign-In Ready</div>
+            </div>
           </div>
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--echo-accent)]">
@@ -150,12 +161,13 @@ export default function LoginPage() {
         <div className="w-full max-w-sm space-y-6">
           <div className="space-y-2">
             <div className="lg:hidden flex items-center justify-between gap-3 mb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-7 w-7 items-center justify-center rounded-md border border-sky-400/35 bg-[#121722]">
-                  <span className="h-2 w-2 rounded-full bg-sky-400" />
-                </div>
-                <span className="text-sm font-semibold">ECHO</span>
-              </div>
+              <EchoLogo
+                variant="wordmark"
+                size={32}
+                subtitle="Intelligent AI Assistant"
+                showWave
+                priority
+              />
               <div className="rounded-lg border border-[var(--echo-border)] bg-[#13161f] p-1">
                 <VectorCharacterRig
                   state={charState}

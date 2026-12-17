@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+import hmac
 import json
 import logging
 import secrets
@@ -13,6 +14,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
@@ -218,7 +220,7 @@ async def desktop_agent_ws(websocket: WebSocket) -> None:
                 await websocket.close(code=4003, reason="Invalid or expired pairing code.")
                 return
         elif settings.echo_backend_agent_secret:
-            if supplied_secret != settings.echo_backend_agent_secret:
+            if not hmac.compare_digest(supplied_secret, settings.echo_backend_agent_secret):
                 await websocket.close(code=4003, reason="Invalid desktop agent secret.")
                 return
         elif not _is_loopback_ws(websocket):
@@ -297,6 +299,8 @@ class DesktopActionExecuteRequest(BaseModel):
 
 _READ_ONLY_DESKTOP_ACTIONS = {
     "system_telemetry",
+    "agent_health_metrics",
+    "get_startup_status",
     "list_windows",
     "list_running_processes",
     "search_files",
@@ -308,6 +312,110 @@ _READ_ONLY_DESKTOP_ACTIONS = {
     "dev_server_logs",
     "dev_server_list",
 }
+
+
+class DesktopNotificationRequest(BaseModel):
+    title: str = "ECHO"
+    message: str
+
+
+class DesktopStartupRequest(BaseModel):
+    enabled: bool
+
+
+@router.get("/health")
+async def get_desktop_agent_health(user: User = Depends(get_current_user)) -> dict[str, Any]:
+    info = desktop_agent_hub.list_status(user_id=user.id)
+    if not info["connected"]:
+        return {
+            "connected": False,
+            "agents": [],
+            "message": "Local Desktop Agent is offline. Start it via scripts/start-agent.ps1 or npm run dev.",
+        }
+    metrics = await desktop_agent_hub.execute(
+        "agent_health_metrics", {}, confirmed=False, user_id=user.id, timeout_sec=6.0
+    )
+    return {
+        "connected": True,
+        "agents": info["agents"],
+        "metrics": metrics if (metrics and metrics.get("ok")) else None,
+        "error": None if (metrics and metrics.get("ok")) else (metrics or {}).get("error"),
+    }
+
+
+@router.post("/notify")
+async def send_desktop_agent_notification(
+    payload: DesktopNotificationRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    res = await desktop_agent_hub.execute(
+        "send_notification",
+        {"title": payload.title[:120], "message": payload.message[:360]},
+        confirmed=True,
+        user_id=user.id,
+        timeout_sec=12.0,
+    )
+    if res is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="ECHO Local Desktop Agent is offline; cannot show native Windows notification.",
+        )
+    await record_audit(
+        db,
+        user_id=user.id,
+        event_type="desktop_notification",
+        resource_type="desktop_agent",
+        status="success" if res.get("ok") else "failed",
+        details={"title": payload.title[:80]},
+    )
+    await db.commit()
+    return res
+
+
+@router.get("/startup")
+async def get_desktop_agent_startup(user: User = Depends(get_current_user)) -> dict[str, Any]:
+    res = await desktop_agent_hub.execute(
+        "get_startup_status", {}, confirmed=False, user_id=user.id, timeout_sec=6.0
+    )
+    if res is None:
+        return {
+            "connected": False,
+            "supported": False,
+            "enabled": False,
+            "message": "Local Desktop Agent is offline; connect it to read or change Windows sign-in startup.",
+        }
+    return {"connected": True, **res}
+
+
+@router.post("/startup")
+async def update_desktop_agent_startup(
+    payload: DesktopStartupRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    res = await desktop_agent_hub.execute(
+        "set_startup_enabled",
+        {"enabled": payload.enabled},
+        confirmed=True,
+        user_id=user.id,
+        timeout_sec=8.0,
+    )
+    if res is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="ECHO Local Desktop Agent is offline; cannot modify Windows startup registration.",
+        )
+    await record_audit(
+        db,
+        user_id=user.id,
+        event_type="desktop_startup_updated",
+        resource_type="desktop_agent",
+        status="success" if res.get("ok") else "failed",
+        details={"enabled": payload.enabled, "verified": bool(res.get("verified"))},
+    )
+    await db.commit()
+    return {"connected": True, **res}
 
 
 @router.post("/execute")

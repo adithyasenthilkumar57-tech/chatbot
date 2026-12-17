@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowLeft, CheckCircle2, Loader2 } from "lucide-react";
 import { useEcho } from "@/hooks/EchoProvider";
 import { getSupabaseClient } from "@/lib/supabase";
+import { EchoLogo } from "@/components/brand/EchoLogo";
 import { VectorCharacterRig } from "@/components/character/VectorCharacterRig";
 
 export default function AuthCallbackPage() {
@@ -149,13 +150,28 @@ export default function AuthCallbackPage() {
   return (
     <div className="echo-workspace-bg flex min-h-dvh items-center justify-center p-6">
       <div className="w-full max-w-md rounded-xl border border-[var(--echo-border)] bg-[var(--echo-bg-surface)] p-6 sm:p-8 text-center space-y-5 shadow-lg">
+        <div className="flex justify-center">
+          <EchoLogo
+            variant="wordmark"
+            size={36}
+            subtitle="Your Intelligent AI Assistant"
+            showWave
+            priority
+          />
+        </div>
         <div className="mx-auto flex justify-center">
-          <div className="inline-block rounded-xl border border-[var(--echo-border)] bg-[#13161f] p-3">
+          <div className="inline-flex items-center gap-3 rounded-xl border border-[var(--echo-border)] bg-[#13161f] p-3">
+            <EchoLogo
+              variant="mark"
+              size={64}
+              state={error ? "CONFUSED" : isComplete ? "HAPPY" : "THINKING"}
+              priority
+            />
             <VectorCharacterRig
               state={error ? "CONFUSED" : isComplete ? "HAPPY" : "THINKING"}
               intensity="balanced"
               speakingAmplitude={0}
-              size={112}
+              size={72}
             />
           </div>
         </div>

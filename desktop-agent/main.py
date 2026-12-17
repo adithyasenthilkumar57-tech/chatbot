@@ -28,6 +28,12 @@ from filesystem import (
     search_file_contents,
     search_files,
 )
+from lifecycle import (
+    get_agent_health_metrics,
+    get_startup_status,
+    send_desktop_notification,
+    set_startup_enabled,
+)
 from permissions import AGENT_ACTIONS, EMERGENCY_STOP_EVENT, pairing_manager
 from screen import capture_screenshot
 from security import get_approved_roots, verify_agent_token, verify_origin
@@ -68,6 +74,21 @@ def _execute_sync(action: str, args: dict[str, Any], confirmed: bool) -> dict[st
     try:
         if action == "system_telemetry":
             res = {"ok": True, "verified": True, **get_system_info()}
+        elif action == "agent_health_metrics":
+            res = get_agent_health_metrics(
+                relay_connected=relay_client.connected,
+                relay_error=relay_client.last_error,
+                emergency_stop=EMERGENCY_STOP_EVENT.is_set(),
+            )
+        elif action == "get_startup_status":
+            res = get_startup_status()
+        elif action == "set_startup_enabled":
+            res = set_startup_enabled(bool(args.get("enabled", False)))
+        elif action == "send_notification":
+            res = send_desktop_notification(
+                title=str(args.get("title", "ECHO")),
+                message=str(args.get("message", "")),
+            )
         elif action == "list_running_processes":
             res = {"ok": True, "verified": True, "processes": list_running_processes(limit=int(args.get("limit", 25)))}
         elif action == "capture_screenshot":
@@ -206,6 +227,15 @@ class PairRedeemRequest(BaseModel):
     code: str
 
 
+class NotificationRequest(BaseModel):
+    title: str = "ECHO"
+    message: str
+
+
+class StartupToggleRequest(BaseModel):
+    enabled: bool
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     creds = get_agent_settings().load_or_create_credentials()
@@ -216,6 +246,60 @@ def health() -> dict[str, Any]:
         "emergency_stop": EMERGENCY_STOP_EVENT.is_set(),
         "backend_relay_connected": relay_client.connected,
     }
+
+
+@app.get("/health/details")
+def health_details(_: str = Depends(verify_agent_token)) -> dict[str, Any]:
+    return get_agent_health_metrics(
+        relay_connected=relay_client.connected,
+        relay_error=relay_client.last_error,
+        emergency_stop=EMERGENCY_STOP_EVENT.is_set(),
+    )
+
+
+@app.post("/notify")
+def notify_user(
+    payload: NotificationRequest,
+    request: Request,
+    _: str = Depends(verify_agent_token),
+) -> dict[str, Any]:
+    verify_origin(request)
+    res = send_desktop_notification(payload.title, payload.message)
+    audit_store.record(
+        action="send_notification",
+        arguments={"title": payload.title[:80]},
+        risk_level="normal",
+        status="executed" if res.get("ok") else "failed",
+        verified=bool(res.get("verified")),
+        summary=f"Desktop toast -> {'ok' if res.get('ok') else 'failed'}",
+        error=res.get("error"),
+    )
+    return res
+
+
+@app.get("/startup")
+def startup_get(_: str = Depends(verify_agent_token)) -> dict[str, Any]:
+    return get_startup_status()
+
+
+@app.post("/startup")
+def startup_set(
+    payload: StartupToggleRequest,
+    request: Request,
+    _: str = Depends(verify_agent_token),
+) -> dict[str, Any]:
+    verify_origin(request)
+    res = set_startup_enabled(payload.enabled)
+    audit_store.record(
+        action="set_startup_enabled",
+        arguments={"enabled": payload.enabled},
+        risk_level="sensitive",
+        status="executed" if res.get("ok") else "failed",
+        verified=bool(res.get("verified")),
+        summary=f"Startup launch -> {'enabled' if payload.enabled else 'disabled'}",
+        error=res.get("error"),
+    )
+    return res
 
 
 @app.get("/status")
